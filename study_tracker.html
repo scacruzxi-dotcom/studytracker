@@ -1,0 +1,3251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', '"Courier Prime"', 'monospace'],
+          },
+          colors: {
+            parchment: '#FAF6F0',
+            oat: '#F2EAE0',
+            latte: '#E7DDD0',
+            espresso: '#241913',
+            mocha: '#6E5A4F',
+            terracotta: '#9C5A3C',
+            roast: '#16100D',
+            cocoa: '#211813',
+            bean: '#2C2019',
+            cream: '#F5EDE4',
+            sand: '#B5A394',
+            amberwarm: '#D4956A',
+          },
+          boxShadow: {
+            cozy: '0 12px 32px -12px rgba(36, 25, 19, 0.14), 0 2px 8px -2px rgba(36, 25, 19, 0.06)',
+            tactile: '0 4px 0 0 rgba(36, 25, 19, 0.22)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Warm Latte / Parchment palette (default light mode) */
+    :root {
+      --bg-page: #FAF6F0;
+      --bg-surface: #F2EAE0;
+      --bg-elevated: #FFFDF9;
+      --bg-control: #E7DDD0;
+      --border-warm: #DFD2C2;
+      --text-primary: #241913;
+      --text-secondary: #6E5A4F;
+      --accent: #9C5A3C;
+      --accent-hover: #83492E;
+      --accent-contrast: #FAF6F0;
+      --receipt-paper: #FFFDF9;
+      --receipt-cutout: #FAF6F0;
+    }
+
+    /* Deep Espresso / Cacao palette (dark mode) */
+    html.dark {
+      --bg-page: #16100D;
+      --bg-surface: #211813;
+      --bg-elevated: #211813;
+      --bg-control: #2C2019;
+      --border-warm: #3A2A21;
+      --text-primary: #F5EDE4;
+      --text-secondary: #B5A394;
+      --accent: #D4956A;
+      --accent-hover: #DFA67F;
+      --accent-contrast: #16100D;
+      --receipt-paper: #211813;
+      --receipt-cutout: #16100D;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      background-image:
+        radial-gradient(at 10% 6%, rgba(156, 90, 60, 0.07) 0px, transparent 48%),
+        radial-gradient(at 92% 14%, rgba(110, 90, 79, 0.06) 0px, transparent 50%);
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    html.dark body {
+      background-image:
+        radial-gradient(at 12% 8%, rgba(212, 149, 106, 0.08) 0px, transparent 48%),
+        radial-gradient(at 90% 18%, rgba(44, 32, 25, 0.55) 0px, transparent 55%);
+    }
+
+    .surface-card {
+      background-color: var(--bg-elevated);
+      border-color: var(--border-warm);
+    }
+
+    .surface-soft {
+      background-color: var(--bg-surface);
+      border-color: var(--border-warm);
+    }
+
+    .surface-control {
+      background-color: var(--bg-control);
+      border-color: var(--border-warm);
+    }
+
+    .text-muted-warm {
+      color: var(--text-secondary);
+    }
+
+    .accent-btn {
+      background-color: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .accent-btn:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .receipt-paper-box {
+      background-color: var(--receipt-paper);
+      border-color: var(--border-warm);
+    }
+
+    .receipt-top-edge {
+      background-color: var(--receipt-cutout);
+      background-image: radial-gradient(circle at 10px 0px, transparent 6px, var(--receipt-paper) 6.5px);
+      background-size: 20px 10px;
+      background-repeat: repeat-x;
+      height: 10px;
+    }
+
+    .receipt-bottom-edge {
+      background-color: var(--receipt-cutout);
+      background-image: radial-gradient(circle at 10px 10px, transparent 6px, var(--receipt-paper) 6.5px);
+      background-size: 20px 10px;
+      background-repeat: repeat-x;
+      height: 10px;
+    }
+
+    .receipt-dashed {
+      border-top: 1.5px dashed color-mix(in srgb, var(--text-secondary) 40%, transparent);
+    }
+
+    /* Fullscreen timer overlay supporting both native Fullscreen API and viewport fallback */
+    .fs-overlay-active {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 9999 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      max-width: none !important;
+      border-radius: 0 !important;
+      margin: 0 !important;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--bg-surface);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--accent);
+    }
+
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #receipt-print-area,
+      #receipt-print-area * {
+        visibility: visible;
+      }
+      #receipt-print-area {
+        position: fixed;
+        left: 50%;
+        top: 16px;
+        transform: translateX(-50%);
+        width: 100%;
+        max-width: 440px;
+        box-shadow: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen">
+  <!-- Toast notification container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Mobile sidebar backdrop -->
+  <div
+    id="sidebar-backdrop"
+    class="fixed inset-0 z-30 bg-black/50 backdrop-blur-xs hidden lg:hidden"
+    aria-hidden="true"
+  ></div>
+
+  <!-- LANDING SIGN-IN GATE (FIRST SCREEN ON LOAD WHEN NOT SIGNED IN / NOT BYPASSED LOCALLY) -->
+  <section
+    id="signin-gate-screen"
+    aria-label="Study Tracker Sign In"
+    class="fixed inset-0 z-40 overflow-y-auto px-4 py-8 sm:py-12 flex items-center justify-center"
+    style="background-color: var(--bg-page);"
+  >
+    <div class="w-full max-w-md rounded-3xl p-6 sm:p-8 border shadow-cozy surface-card space-y-6">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl accent-btn flex items-center justify-center shadow-xs shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="font-serif text-3xl leading-none tracking-tight">Study Tracker</h1>
+              <span class="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full accent-btn">CLOUD ON</span>
+            </div>
+            <p class="font-mono text-[11px] text-muted-warm mt-1">studytracksync</p>
+          </div>
+        </div>
+
+        <!-- Quick Latte / Espresso theme toggle right on the sign-in screen -->
+        <div class="inline-flex p-1 rounded-xl surface-soft border text-[11px] font-semibold shrink-0">
+          <button type="button" id="gate-theme-light" class="px-2.5 py-1 rounded-lg cursor-pointer">Latte</button>
+          <button type="button" id="gate-theme-dark" class="px-2.5 py-1 rounded-lg cursor-pointer">Espresso</button>
+        </div>
+      </div>
+
+      <div class="p-4 rounded-2xl surface-soft border space-y-3">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold uppercase tracking-wider text-[10px] text-muted-warm">Sign In to Sync</span>
+          <span id="gate-auth-status" class="font-mono text-[11px] text-muted-warm">Cloud Sync Enabled</span>
+        </div>
+
+        <button
+          type="button"
+          id="btn-gate-google-signin"
+          class="w-full py-2.5 px-4 rounded-xl surface-card border text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition active:translate-y-0.5 cursor-pointer"
+        >
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="space-y-2.5 pt-1">
+          <input
+            type="email"
+            id="gate-email-input"
+            placeholder="Email address"
+            autocomplete="email"
+            class="w-full rounded-xl surface-card border px-3.5 py-2.5 text-xs focus:outline-none"
+          />
+          <input
+            type="password"
+            id="gate-password-input"
+            placeholder="Password (6+ characters)"
+            autocomplete="current-password"
+            class="w-full rounded-xl surface-card border px-3.5 py-2.5 text-xs focus:outline-none"
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            id="btn-gate-email-signin"
+            class="py-2.5 px-3 rounded-xl accent-btn text-xs font-bold shadow-tactile transition active:translate-y-0.5 cursor-pointer"
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            id="btn-gate-email-signup"
+            class="py-2.5 px-3 rounded-xl surface-card border text-xs font-semibold transition active:translate-y-0.5 cursor-pointer"
+          >
+            Create Account
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-2.5 text-center">
+        <button
+          type="button"
+          id="btn-continue-locally"
+          class="w-full py-2.5 px-4 rounded-2xl surface-control border text-xs font-semibold text-muted-warm hover:opacity-95 transition cursor-pointer"
+        >
+          Continue locally without signing in
+        </button>
+        <p class="text-[11px] text-muted-warm leading-relaxed">
+          On Google Sites, authorize your embed/frame domain in Firebase Authentication &rarr; Settings &rarr; Authorized domains.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <div id="app-shell" class="min-h-screen flex">
+    <!-- LEFT SIDEBAR NAVIGATION -->
+    <aside
+      id="app-sidebar"
+      aria-label="Primary Sidebar Navigation"
+      class="fixed lg:sticky top-0 left-0 z-40 h-screen w-72 shrink-0 surface-card border-r flex flex-col justify-between transition-transform duration-200 -translate-x-full lg:translate-x-0"
+    >
+      <div class="p-5 overflow-y-auto space-y-6">
+        <!-- Brand & mobile close button -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl accent-btn flex items-center justify-center shadow-xs shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+              </svg>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="font-serif text-2xl leading-none tracking-tight">Study Tracker</h1>
+                <span class="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded-md surface-control text-muted-warm">LOCAL</span>
+              </div>
+              <p id="live-clock" class="font-mono text-[11px] text-muted-warm mt-1"></p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            id="btn-close-sidebar"
+            class="lg:hidden p-2 rounded-xl surface-control text-muted-warm hover:text-current cursor-pointer"
+            aria-label="Close navigation sidebar"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Theme switcher: Latte vs Espresso -->
+        <div class="p-1.5 rounded-2xl surface-soft border">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-muted-warm px-2 pb-1">Palette Theme</p>
+          <div class="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              id="theme-light-btn"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>Latte</span>
+            </button>
+            <button
+              type="button"
+              id="theme-dark-btn"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>Espresso</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick daily total & date selector -->
+        <div class="p-4 rounded-2xl surface-soft border space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Selected Day Total</span>
+            <button
+              type="button"
+              id="btn-jump-today"
+              class="text-[11px] font-semibold underline underline-offset-2 cursor-pointer"
+              style="color: var(--accent)"
+            >
+              Today
+            </button>
+          </div>
+          <div>
+            <p id="sidebar-day-total" class="font-mono text-2xl font-bold tracking-tight">00h 00m</p>
+            <p id="sidebar-goal-sub" class="text-[11px] text-muted-warm mt-0.5">0% of 3h daily goal</p>
+          </div>
+          <div>
+            <label for="sidebar-date-picker" class="block text-[10px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+              Log &amp; Receipt Date
+            </label>
+            <input
+              type="date"
+              id="sidebar-date-picker"
+              class="w-full rounded-xl surface-card border px-2.5 py-1.5 font-mono text-xs focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <!-- Navigation views -->
+        <nav aria-label="Workspace sections" class="space-y-1.5">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-muted-warm px-2 mb-1">Views</p>
+
+          <button
+            type="button"
+            data-nav="timer"
+            class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
+          >
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>Focus Timer</span>
+            </span>
+            <span id="nav-timer-badge" class="hidden text-[10px] font-mono px-2 py-0.5 rounded-full accent-btn">LIVE</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="subjects"
+            class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
+          >
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              </svg>
+              <span>Subjects &amp; Deadlines</span>
+            </span>
+            <span id="nav-deadlines-count" class="text-[11px] font-mono px-2 py-0.5 rounded-full surface-control text-muted-warm">0</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="receipt"
+            class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
+          >
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
+              </svg>
+              <span>Daily Receipt</span>
+            </span>
+            <span id="nav-sessions-count" class="text-[11px] font-mono px-2 py-0.5 rounded-full surface-control text-muted-warm">0</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="monthly"
+            class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
+          >
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span>Monthly Hours</span>
+            </span>
+            <span id="nav-monthly-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full surface-control text-muted-warm">0h</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="cloud"
+            class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
+          >
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+              </svg>
+              <span>Cloud Sync</span>
+            </span>
+            <span id="nav-cloud-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full surface-control text-muted-warm">OFF</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Sidebar footer: localStorage persistence & backup controls -->
+      <div class="p-4 border-t surface-soft space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="inline-flex items-center gap-2 font-medium text-muted-warm">
+            <span id="save-dot" class="w-2 h-2 rounded-full bg-emerald-600"></span>
+            <span id="save-status-text">Saved locally</span>
+          </span>
+          <span class="font-mono text-[10px] text-muted-warm">localStorage</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            id="btn-export-json"
+            class="px-3 py-1.5 rounded-xl surface-card hover:opacity-90 border text-xs font-semibold transition cursor-pointer"
+          >
+            Export JSON
+          </button>
+          <button
+            type="button"
+            id="btn-reset-data"
+            class="px-3 py-1.5 rounded-xl surface-card hover:opacity-90 border text-xs font-semibold text-muted-warm transition cursor-pointer"
+          >
+            Reset Data
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT AREA -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="sticky top-0 z-20 backdrop-blur-md surface-card/90 border-b px-4 sm:px-8 py-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            id="btn-open-sidebar"
+            class="lg:hidden p-2 rounded-xl surface-control border cursor-pointer"
+            aria-label="Open navigation sidebar"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <div class="min-w-0">
+            <h2 id="view-heading" class="font-serif text-2xl sm:text-3xl leading-none truncate">Focus Timer</h2>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          id="btn-edit-goal"
+          class="shrink-0 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full surface-soft border text-xs font-semibold transition cursor-pointer"
+          title="Edit daily target goal"
+        >
+          <span class="text-muted-warm">Goal:</span>
+          <span id="header-goal-label" class="font-mono font-bold">3.0h</span>
+        </button>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-8 max-w-5xl w-full mx-auto">
+        <!-- VIEW 1: FOCUS TIMER -->
+        <section id="view-timer" class="view-panel space-y-6">
+          <div
+            id="timer-card"
+            class="rounded-3xl p-6 sm:p-10 border shadow-cozy surface-card transition-all duration-300 select-none"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-7">
+              <div class="inline-flex p-1 rounded-2xl surface-soft border">
+                <button
+                  type="button"
+                  id="mode-stopwatch"
+                  class="px-4 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                >
+                  Stopwatch
+                </button>
+                <button
+                  type="button"
+                  id="mode-countdown"
+                  class="px-4 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                >
+                  Countdown
+                </button>
+              </div>
+
+              <button
+                type="button"
+                id="btn-toggle-fullscreen"
+                class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl surface-control border text-xs font-semibold transition cursor-pointer"
+              >
+                <svg id="fs-icon-enter" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                </svg>
+                <svg id="fs-icon-exit" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+                </svg>
+                <span id="fs-btn-label">Fullscreen</span>
+              </button>
+            </div>
+
+            <div class="max-w-md mx-auto mb-5">
+              <label for="timer-subject-select" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1.5 text-center">
+                Current Subject
+              </label>
+              <div class="flex items-center gap-2.5">
+                <span id="timer-subject-swatch" class="w-4 h-4 rounded-full shrink-0 border" style="background-color: var(--accent)"></span>
+                <select
+                  id="timer-subject-select"
+                  class="w-full rounded-2xl surface-soft border px-4 py-2.5 text-sm font-semibold focus:outline-none cursor-pointer"
+                ></select>
+              </div>
+            </div>
+
+            <div id="countdown-preset-row" class="hidden flex-wrap items-center justify-center gap-2 mb-4">
+              <span class="text-xs text-muted-warm">Presets:</span>
+              <button type="button" data-mins="25" class="countdown-preset px-3 py-1 rounded-xl surface-control border text-xs font-mono font-semibold cursor-pointer">25m</button>
+              <button type="button" data-mins="45" class="countdown-preset px-3 py-1 rounded-xl surface-control border text-xs font-mono font-semibold cursor-pointer">45m</button>
+              <button type="button" data-mins="60" class="countdown-preset px-3 py-1 rounded-xl surface-control border text-xs font-mono font-semibold cursor-pointer">60m</button>
+              <input
+                type="number"
+                id="countdown-custom-mins"
+                min="1"
+                max="480"
+                value="25"
+                aria-label="Countdown minutes"
+                class="w-20 rounded-xl surface-soft border px-2.5 py-1 text-xs font-mono text-center focus:outline-none"
+              />
+            </div>
+
+            <div
+              id="timer-display-trigger"
+              role="button"
+              tabindex="0"
+              aria-label="Click to open fullscreen timer"
+              class="group py-7 sm:py-10 px-4 rounded-3xl surface-soft/70 hover:opacity-95 border border-dashed text-center cursor-pointer transition"
+            >
+              <div
+                id="timer-clock"
+                class="font-mono text-5xl sm:text-7xl md:text-8xl font-bold tracking-wider transition-transform group-hover:scale-[1.015]"
+              >
+                00:00:00
+              </div>
+            </div>
+
+            <div class="max-w-md mx-auto mt-5 mb-6">
+              <input
+                type="text"
+                id="timer-session-note"
+                placeholder="Session note..."
+                class="w-full rounded-2xl surface-soft border px-4 py-2.5 text-xs sm:text-sm focus:outline-none"
+              />
+            </div>
+
+            <div class="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                id="btn-timer-start-pause"
+                class="px-7 py-3 rounded-2xl accent-btn font-bold text-sm shadow-tactile transition active:translate-y-0.5 cursor-pointer"
+              >
+                Start Session
+              </button>
+              <button
+                type="button"
+                id="btn-timer-log"
+                class="px-5 py-3 rounded-2xl surface-control border font-semibold text-sm shadow-tactile transition active:translate-y-0.5 cursor-pointer"
+              >
+                Log to Receipt
+              </button>
+              <button
+                type="button"
+                id="btn-timer-reset"
+                class="px-4 py-3 rounded-2xl surface-soft border text-muted-warm font-semibold text-sm transition active:translate-y-0.5 cursor-pointer"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div class="rounded-2xl p-4 surface-card border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-xs font-bold uppercase tracking-wider text-muted-warm">Goal Progress (<span id="timer-goal-date-label">Today</span>)</p>
+              <p id="timer-goal-summary" class="font-mono text-sm font-semibold mt-0.5">00h 00m of 3.0h (0%)</p>
+            </div>
+            <div class="w-full sm:w-64 h-2.5 rounded-full surface-control overflow-hidden">
+              <div id="timer-goal-bar" class="h-full rounded-full transition-all duration-300" style="width: 0%; background-color: var(--accent)"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: SUBJECTS & DEADLINES -->
+        <section id="view-subjects" class="view-panel hidden space-y-6">
+          <div class="rounded-3xl p-6 surface-card border shadow-cozy">
+            <div class="mb-5">
+              <h3 class="font-serif text-2xl">Subjects &amp; Study Time</h3>
+            </div>
+
+            <form id="add-subject-form" class="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-6 p-4 rounded-2xl surface-soft border">
+              <div class="sm:col-span-6">
+                <label for="new-subject-name" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+                  Subject Name
+                </label>
+                <input
+                  type="text"
+                  id="new-subject-name"
+                  required
+                  placeholder="Biology, Chemistry, Computer Science, Literature"
+                  class="w-full rounded-xl surface-card border px-3.5 py-2 text-sm focus:outline-none"
+                />
+              </div>
+
+              <div class="sm:col-span-3">
+                <label for="new-subject-color" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+                  Color Tag
+                </label>
+                <select
+                  id="new-subject-color"
+                  class="w-full rounded-xl surface-card border px-3 py-2 text-sm focus:outline-none cursor-pointer"
+                >
+                  <option value="#9C5A3C">Warm Terracotta</option>
+                  <option value="#B57B45">Light Caramel</option>
+                  <option value="#6E4730">Dark Cacao</option>
+                  <option value="#8C583A">Roasted Hazelnut</option>
+                  <option value="#C48B5A">Soft Sand Amber</option>
+                  <option value="#523626">Deep Espresso</option>
+                </select>
+              </div>
+
+              <div class="sm:col-span-3 flex items-end">
+                <button
+                  type="submit"
+                  class="w-full py-2 px-4 rounded-xl accent-btn text-sm font-bold transition active:translate-y-0.5 cursor-pointer"
+                >
+                  + Add Subject
+                </button>
+              </div>
+            </form>
+
+            <div id="subjects-list" class="space-y-3"></div>
+          </div>
+
+          <div class="rounded-3xl p-6 surface-card border shadow-cozy">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <div>
+                <h3 class="font-serif text-2xl">Subject Deadlines</h3>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <label for="deadline-filter-subject" class="text-xs font-semibold text-muted-warm">Subject:</label>
+                <select
+                  id="deadline-filter-subject"
+                  class="rounded-xl surface-soft border px-3 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">All Subjects</option>
+                </select>
+              </div>
+            </div>
+
+            <form id="add-deadline-form" class="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-6 p-4 rounded-2xl surface-soft border">
+              <div class="sm:col-span-4">
+                <label for="deadline-title" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+                  Deadline Title
+                </label>
+                <input
+                  type="text"
+                  id="deadline-title"
+                  required
+                  placeholder="Lab Report"
+                  class="w-full rounded-xl surface-card border px-3 py-2 text-sm focus:outline-none"
+                />
+              </div>
+
+              <div class="sm:col-span-3">
+                <label for="deadline-subject" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+                  Subject
+                </label>
+                <select
+                  id="deadline-subject"
+                  required
+                  class="w-full rounded-xl surface-card border px-3 py-2 text-sm focus:outline-none cursor-pointer"
+                ></select>
+              </div>
+
+              <div class="sm:col-span-3">
+                <label for="deadline-datetime" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+                  Due Date &amp; Time
+                </label>
+                <input
+                  type="datetime-local"
+                  id="deadline-datetime"
+                  required
+                  class="w-full rounded-xl surface-card border px-2.5 py-2 text-xs sm:text-sm focus:outline-none"
+                />
+              </div>
+
+              <div class="sm:col-span-2 flex items-end">
+                <button
+                  type="submit"
+                  class="w-full py-2 px-3 rounded-xl accent-btn text-sm font-bold transition active:translate-y-0.5 cursor-pointer"
+                >
+                  Add Due
+                </button>
+              </div>
+            </form>
+
+            <div id="deadlines-list" class="space-y-2.5"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: DAILY RECEIPT -->
+        <section id="view-receipt" class="view-panel hidden">
+          <div class="flex flex-col items-center">
+            <div id="receipt-print-area" class="w-full max-w-md receipt-paper-box border-x shadow-cozy rounded-md overflow-hidden">
+              <div class="receipt-top-edge"></div>
+
+              <div class="px-6 pt-4 pb-6 font-mono text-xs sm:text-[13px] leading-relaxed">
+                <div class="text-center pb-4">
+                  <p class="text-[10px] tracking-[0.22em] uppercase text-muted-warm font-bold">★ STUDY RECEIPT ★</p>
+                  <h3 class="font-serif text-2xl mt-1 tracking-tight">STUDY TRACKER</h3>
+                  <p id="receipt-date-line" class="text-[11px] text-muted-warm mt-0.5"></p>
+                </div>
+
+                <div class="py-3.5 receipt-dashed">
+                  <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-muted-warm mb-2">
+                    <span>Session / Note</span>
+                    <span>Time</span>
+                  </div>
+                  <div id="receipt-sessions-list" class="space-y-2"></div>
+                </div>
+
+                <div class="py-3.5 receipt-dashed">
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-muted-warm mb-2">Breakdown by Subject</p>
+                  <div id="receipt-subject-breakdown" class="space-y-1.5"></div>
+                </div>
+
+                <div class="py-3.5 receipt-dashed">
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-muted-warm mb-2">Deadlines for Date</p>
+                  <div id="receipt-deadlines-today" class="space-y-1.5"></div>
+                </div>
+
+                <div class="pt-3.5 pb-2 receipt-dashed">
+                  <div class="flex items-baseline justify-between text-sm sm:text-base font-bold">
+                    <span>TOTAL STUDIED</span>
+                    <span id="receipt-grand-total" class="text-base sm:text-lg" style="color: var(--accent)">00h 00m 00s</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] text-muted-warm mt-1">
+                    <span>Daily Goal Target</span>
+                    <span id="receipt-goal-status">0%</span>
+                  </div>
+                </div>
+
+                <div class="pt-4 mt-2 receipt-dashed text-center">
+                  <div class="h-8 mx-auto max-w-[210px] flex items-stretch justify-center gap-[2px] opacity-75" aria-hidden="true">
+                    <span class="w-[2px] bg-current"></span>
+                    <span class="w-[4px] bg-current"></span>
+                    <span class="w-[1px] bg-current"></span>
+                    <span class="w-[3px] bg-current"></span>
+                    <span class="w-[2px] bg-current"></span>
+                    <span class="w-[5px] bg-current"></span>
+                    <span class="w-[1px] bg-current"></span>
+                    <span class="w-[2px] bg-current"></span>
+                    <span class="w-[4px] bg-current"></span>
+                    <span class="w-[2px] bg-current"></span>
+                    <span class="w-[1px] bg-current"></span>
+                    <span class="w-[3px] bg-current"></span>
+                    <span class="w-[5px] bg-current"></span>
+                    <span class="w-[2px] bg-current"></span>
+                    <span class="w-[1px] bg-current"></span>
+                    <span class="w-[4px] bg-current"></span>
+                    <span class="w-[2px] bg-current"></span>
+                    <span class="w-[3px] bg-current"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="receipt-bottom-edge"></div>
+            </div>
+
+            <div class="w-full max-w-md mt-4 flex items-center gap-2.5">
+              <button
+                type="button"
+                id="btn-copy-receipt"
+                class="flex-1 py-2.5 px-4 rounded-2xl accent-btn text-xs font-bold shadow-xs transition active:translate-y-0.5 cursor-pointer"
+              >
+                Copy Receipt
+              </button>
+              <button
+                type="button"
+                id="btn-print-receipt"
+                class="flex-1 py-2.5 px-4 rounded-2xl surface-card border text-xs font-semibold transition active:translate-y-0.5 cursor-pointer"
+              >
+                Print Receipt
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: MONTHLY HOURS -->
+        <section id="view-monthly" class="view-panel hidden space-y-6">
+          <div class="rounded-3xl p-6 surface-card border shadow-cozy space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Monthly Overview</p>
+                <h3 id="monthly-heading-title" class="font-serif text-2xl sm:text-3xl mt-0.5">December 2026</h3>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  id="btn-month-prev"
+                  aria-label="Previous month"
+                  class="px-3 py-1.5 rounded-xl surface-control border text-xs font-bold transition cursor-pointer"
+                >
+                  &larr; Prev
+                </button>
+                <input
+                  type="month"
+                  id="monthly-picker"
+                  aria-label="Select month"
+                  class="rounded-xl surface-soft border px-3 py-1.5 font-mono text-xs focus:outline-none cursor-pointer"
+                />
+                <button
+                  type="button"
+                  id="btn-month-next"
+                  aria-label="Next month"
+                  class="px-3 py-1.5 rounded-xl surface-control border text-xs font-bold transition cursor-pointer"
+                >
+                  Next &rarr;
+                </button>
+                <button
+                  type="button"
+                  id="btn-month-current"
+                  class="px-3 py-1.5 rounded-xl accent-btn text-xs font-bold transition cursor-pointer"
+                >
+                  This Month
+                </button>
+              </div>
+            </div>
+
+            <!-- Summary Metric Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div class="p-4 rounded-2xl surface-soft border">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Total Monthly Hours</p>
+                <p id="monthly-total-hours" class="font-mono text-2xl sm:text-3xl font-bold mt-1" style="color: var(--accent)">0.00 hrs</p>
+                <p id="monthly-total-hm" class="font-mono text-xs text-muted-warm mt-0.5">00h 00m</p>
+              </div>
+              <div class="p-4 rounded-2xl surface-soft border">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Active Study Days</p>
+                <p id="monthly-active-days" class="font-mono text-2xl sm:text-3xl font-bold mt-1">0 days</p>
+                <p id="monthly-sessions-total" class="font-mono text-xs text-muted-warm mt-0.5">0 sessions logged</p>
+              </div>
+              <div class="p-4 rounded-2xl surface-soft border">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Daily Average (Active)</p>
+                <p id="monthly-daily-avg" class="font-mono text-2xl sm:text-3xl font-bold mt-1">0.00 hrs</p>
+                <p id="monthly-best-day" class="font-mono text-xs text-muted-warm mt-0.5">Best day: —</p>
+              </div>
+            </div>
+
+            <!-- Breakdown by Subject -->
+            <div class="p-4 rounded-2xl surface-soft border space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-muted-warm">Hours by Subject</h4>
+                <span class="font-mono text-[11px] text-muted-warm">Share of Month</span>
+              </div>
+              <div id="monthly-subjects-list" class="space-y-3"></div>
+            </div>
+
+            <!-- Daily Breakdown for Selected Month -->
+            <div class="p-4 rounded-2xl surface-soft border space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-muted-warm">Daily Hours in Month</h4>
+                <span class="text-[11px] text-muted-warm">Click a day to open its receipt</span>
+              </div>
+              <div id="monthly-days-list" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: CLOUD SYNC (FIREBASE AUTH + FIRESTORE) -->
+        <section id="view-cloud" class="view-panel hidden space-y-6">
+          <div class="rounded-3xl p-6 surface-card border shadow-cozy space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-serif text-2xl">Cloud Sync</h3>
+              <span id="cloud-status-pill" class="px-3 py-1 rounded-full text-xs font-mono font-bold surface-control text-muted-warm">
+                OFFLINE (LOCAL)
+              </span>
+            </div>
+
+            <!-- Firebase Config Input -->
+            <div class="p-4 rounded-2xl surface-soft border space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="firebase-config-input" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm">
+                  Firebase Config (Auto-Saved JSON)
+                </label>
+                <span id="cloud-auto-mode-label" class="text-[11px] font-mono text-muted-warm">
+                  Auto-Sync: Ready
+                </span>
+              </div>
+              <textarea
+                id="firebase-config-input"
+                rows="6"
+                placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'
+                class="w-full rounded-xl surface-card border px-3.5 py-2.5 font-mono text-xs focus:outline-none"
+              ></textarea>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  id="btn-disconnect-firebase"
+                  class="px-3.5 py-2 rounded-xl surface-card border text-xs font-semibold text-muted-warm cursor-pointer"
+                >
+                  Disconnect
+                </button>
+                <button
+                  type="button"
+                  id="btn-connect-firebase"
+                  class="px-5 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer"
+                >
+                  Save &amp; Connect
+                </button>
+              </div>
+            </div>
+
+            <!-- Account Authentication & Auto/Manual Sync -->
+            <div class="p-4 rounded-2xl surface-soft border space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Account Sign-In &amp; Sync Status</p>
+                <p id="cloud-last-sync-label" class="font-mono text-[11px] text-muted-warm">Waiting for sign-in</p>
+              </div>
+
+              <div id="firebase-signed-out-box" class="space-y-3">
+                <button
+                  type="button"
+                  id="btn-google-signin"
+                  class="w-full py-2.5 px-4 rounded-xl surface-card border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Continue with Google</span>
+                </button>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="email"
+                    id="firebase-email-input"
+                    placeholder="Email address"
+                    class="rounded-xl surface-card border px-3.5 py-2 text-xs focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    id="firebase-password-input"
+                    placeholder="Password (6+ characters)"
+                    class="rounded-xl surface-card border px-3.5 py-2 text-xs focus:outline-none"
+                  />
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    id="btn-email-signin"
+                    class="py-2 px-3 rounded-xl accent-btn text-xs font-bold cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-email-signup"
+                    class="py-2 px-3 rounded-xl surface-card border text-xs font-semibold cursor-pointer"
+                  >
+                    Create Account
+                  </button>
+                </div>
+
+                <p class="text-[11px] text-muted-warm leading-relaxed">
+                  Embedded on Google Sites? Authorize your embed/frame domain under Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains. If Google popups are blocked inside the iframe, use Email/Password sign-in or open the page directly.
+                </p>
+              </div>
+
+              <div id="firebase-signed-in-box" class="hidden space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0">
+                    <p id="firebase-user-label" class="font-bold truncate">Signed in</p>
+                    <p id="firebase-user-uid" class="font-mono text-[11px] text-muted-warm break-all"></p>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-firebase-signout"
+                    class="px-3.5 py-1.5 rounded-xl surface-card border text-xs font-semibold text-muted-warm shrink-0 cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    id="btn-push-to-cloud"
+                    class="py-2 px-3 rounded-xl accent-btn text-xs font-bold cursor-pointer"
+                  >
+                    Sync Now (Push)
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-pull-from-cloud"
+                    class="py-2 px-3 rounded-xl surface-card border text-xs font-semibold cursor-pointer"
+                  >
+                    Pull Cloud &rarr; Local
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Edit Subject Modal -->
+  <div id="edit-subject-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+    <div class="surface-card border rounded-3xl max-w-sm w-full p-6 shadow-cozy">
+      <h3 class="font-serif text-2xl">Edit Subject</h3>
+      <form id="edit-subject-form" class="mt-4 space-y-4">
+        <input type="hidden" id="edit-subject-id" />
+        <div>
+          <label for="edit-subject-name" class="block text-xs font-semibold text-muted-warm mb-1">Subject Name</label>
+          <input
+            type="text"
+            id="edit-subject-name"
+            required
+            class="w-full rounded-xl surface-soft border px-3.5 py-2 text-sm focus:outline-none"
+          />
+        </div>
+        <div>
+          <label for="edit-subject-color" class="block text-xs font-semibold text-muted-warm mb-1">Color Tag</label>
+          <select
+            id="edit-subject-color"
+            class="w-full rounded-xl surface-soft border px-3 py-2 text-sm focus:outline-none cursor-pointer"
+          >
+            <option value="#9C5A3C">Warm Terracotta</option>
+            <option value="#B57B45">Light Caramel</option>
+            <option value="#6E4730">Dark Cacao</option>
+            <option value="#8C583A">Roasted Hazelnut</option>
+            <option value="#C48B5A">Soft Sand Amber</option>
+            <option value="#523626">Deep Espresso</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="btn-cancel-edit-subject" class="px-4 py-2 rounded-xl surface-control border text-xs font-semibold cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer">
+            Save Changes
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Daily Goal Modal -->
+  <div id="goal-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+    <div class="surface-card border rounded-3xl max-w-sm w-full p-6 shadow-cozy">
+      <h3 class="font-serif text-2xl">Daily Study Goal</h3>
+      <form id="goal-form" class="mt-4 space-y-4">
+        <div>
+          <label for="goal-hours-input" class="block text-xs font-semibold text-muted-warm mb-1">Target Hours</label>
+          <input
+            type="number"
+            id="goal-hours-input"
+            step="0.25"
+            min="0.25"
+            max="24"
+            required
+            class="w-full rounded-xl surface-soft border px-3.5 py-2 text-sm font-mono focus:outline-none"
+          />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="btn-cancel-goal" class="px-4 py-2 rounded-xl surface-control border text-xs font-semibold cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer">
+            Save Goal
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal -->
+  <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+    <div class="surface-card border rounded-3xl max-w-md w-full p-6 shadow-cozy">
+      <h3 class="font-serif text-2xl">Reset Study Data</h3>
+      <div class="mt-5 flex flex-col sm:flex-row gap-2.5 justify-end">
+        <button type="button" id="btn-reset-cancel" class="px-4 py-2 rounded-xl surface-control border text-xs font-semibold cursor-pointer">
+          Cancel
+        </button>
+        <button type="button" id="btn-reset-wipe" class="px-4 py-2 rounded-xl surface-soft border text-xs font-bold cursor-pointer">
+          Wipe All Clean
+        </button>
+        <button type="button" id="btn-reset-samples" class="px-4 py-2 rounded-xl accent-btn text-xs font-bold cursor-pointer">
+          Restore Samples
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Optional Firebase Auth + Firestore Sync Module -->
+  <script type="module">
+    import { initializeApp, getApps, getApp, deleteApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import {
+      getAuth,
+      onAuthStateChanged,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signOut,
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      onSnapshot,
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    const CONFIG_STORAGE_KEY = 'study_tracker_firebase_config_v1';
+    const LOCAL_BYPASS_KEY = 'study_tracker_local_mode_v1';
+    const APP_ID = typeof __app_id !== 'undefined' && __app_id ? __app_id : 'study-tracker-app';
+
+    // Default pre-populated Firebase configuration for studytracksync
+    const DEFAULT_FIREBASE_CONFIG = Object.freeze({
+      apiKey: 'AIzaSyBsZW3_mH38UduxYHo2qtlTbidYZ9KtjOA',
+      authDomain: 'studytracksync.firebaseapp.com',
+      projectId: 'studytracksync',
+      storageBucket: 'studytracksync.firebasestorage.app',
+      messagingSenderId: '335415589274',
+      appId: '1:335415589274:web:dc03216d178cc1bbe36223',
+      measurementId: 'G-M3PS0HZ36N',
+    });
+
+    let fbApp = null;
+    let fbAuth = null;
+    let fbDb = null;
+    let fbUser = null;
+    let unsubscribeSnapshot = null;
+    let isApplyingRemote = false;
+    let tickSyncDebounceTimer = null;
+    let lastSyncedAtText = 'Waiting for sign-in';
+
+    function hasLocalBypass() {
+      try {
+        return localStorage.getItem(LOCAL_BYPASS_KEY) === '1';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function setLocalBypass(enabled) {
+      try {
+        if (enabled) {
+          localStorage.setItem(LOCAL_BYPASS_KEY, '1');
+        } else {
+          localStorage.removeItem(LOCAL_BYPASS_KEY);
+        }
+      } catch (_) {}
+    }
+
+    /**
+     * Shows the Sign-In gate screen when unauthenticated and not in local-bypass mode,
+     * and transitions automatically into the workspace once signed in or bypassed.
+     */
+    function syncGateVisibility() {
+      const gateEl = document.getElementById('signin-gate-screen');
+      const shellEl = document.getElementById('app-shell');
+      const gateStatus = document.getElementById('gate-auth-status');
+      const shouldShowGate = !fbUser && !hasLocalBypass();
+
+      if (gateEl) gateEl.classList.toggle('hidden', !shouldShowGate);
+      if (shellEl) shellEl.classList.toggle('hidden', shouldShowGate);
+
+      if (gateStatus) {
+        if (fbUser) {
+          gateStatus.textContent = 'Signed in — entering app';
+        } else if (fbAuth) {
+          gateStatus.textContent = 'Cloud Sync Ready';
+        } else {
+          gateStatus.textContent = 'Local Config Mode';
+        }
+      }
+
+      syncGateThemeButtons();
+    }
+
+    function syncGateThemeButtons() {
+      const isDark = document.documentElement.classList.contains('dark');
+      const lightBtn = document.getElementById('gate-theme-light');
+      const darkBtn = document.getElementById('gate-theme-dark');
+      if (lightBtn) {
+        lightBtn.className = `px-2.5 py-1 rounded-lg cursor-pointer ${!isDark ? 'accent-btn' : 'text-muted-warm'}`;
+      }
+      if (darkBtn) {
+        darkBtn.className = `px-2.5 py-1 rounded-lg cursor-pointer ${isDark ? 'accent-btn' : 'text-muted-warm'}`;
+      }
+    }
+
+    /**
+     * Parses a Firebase config provided either as valid JSON or a JS object snippet.
+     */
+    function parseFirebaseConfigInput(rawText) {
+      const trimmed = String(rawText || '').trim();
+      if (!trimmed) {
+        throw new Error('Paste your Firebase config first.');
+      }
+
+      try {
+        return JSON.parse(trimmed);
+      } catch (_) {}
+
+      const objectMatch = trimmed.match(/\{[\s\S]*\}/);
+      if (!objectMatch) {
+        throw new Error('Could not find a valid config object.');
+      }
+
+      const normalized = objectMatch[0]
+        .replace(/(\b[A-Za-z0-9_]+\b)\s*:/g, '"$1":')
+        .replace(/'/g, '"')
+        .replace(/,\s*([}\]])/g, '$1');
+
+      return JSON.parse(normalized);
+    }
+
+    /**
+     * Loads saved config from localStorage or falls back to DEFAULT_FIREBASE_CONFIG
+     * and persists it automatically so it is always ready.
+     */
+    function getOrInitStoredConfig() {
+      try {
+        const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.apiKey && parsed.projectId) {
+            return parsed;
+          }
+        }
+      } catch (_) {}
+      const cloned = { ...DEFAULT_FIREBASE_CONFIG };
+      try {
+        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cloned));
+      } catch (_) {}
+      return cloned;
+    }
+
+    /**
+     * Builds the strict user-scoped Firestore document reference.
+     */
+    function getUserStateDocRef(uid) {
+      return doc(fbDb, 'artifacts', APP_ID, 'users', uid, 'studyTracker', 'state');
+    }
+
+    /**
+     * Updates Cloud Sync UI indicators, status labels, and auth panels.
+     */
+    function updateCloudUI() {
+      const pill = document.getElementById('cloud-status-pill');
+      const navBadge = document.getElementById('nav-cloud-badge');
+      const signedOutBox = document.getElementById('firebase-signed-out-box');
+      const signedInBox = document.getElementById('firebase-signed-in-box');
+      const userLabel = document.getElementById('firebase-user-label');
+      const userUid = document.getElementById('firebase-user-uid');
+      const saveStatus = document.getElementById('save-status-text');
+      const autoModeLabel = document.getElementById('cloud-auto-mode-label');
+      const lastSyncLabel = document.getElementById('cloud-last-sync-label');
+
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+
+      if (fbUser && fbDb) {
+        if (pill) pill.textContent = isOnline ? 'AUTO-SYNCED' : 'OFFLINE QUEUED';
+        if (navBadge) navBadge.textContent = 'AUTO';
+        if (autoModeLabel) autoModeLabel.textContent = 'Auto-Sync: Active';
+        if (signedOutBox) signedOutBox.classList.add('hidden');
+        if (signedInBox) signedInBox.classList.remove('hidden');
+        if (userLabel) userLabel.textContent = fbUser.email || fbUser.displayName || 'Signed In';
+        if (userUid) userUid.textContent = fbUser.uid;
+        if (saveStatus) saveStatus.textContent = isOnline ? 'Local + Auto-Cloud' : 'Saved locally (offline)';
+      } else if (fbAuth) {
+        if (pill) pill.textContent = isOnline ? 'READY (SIGN IN)' : 'OFFLINE (LOCAL)';
+        if (navBadge) navBadge.textContent = 'AUTH';
+        if (autoModeLabel) autoModeLabel.textContent = 'Auto-Sync: Standby';
+        if (signedOutBox) signedOutBox.classList.remove('hidden');
+        if (signedInBox) signedInBox.classList.add('hidden');
+        if (saveStatus) saveStatus.textContent = 'Saved locally';
+      } else {
+        if (pill) pill.textContent = 'OFFLINE (LOCAL)';
+        if (navBadge) navBadge.textContent = 'OFF';
+        if (autoModeLabel) autoModeLabel.textContent = 'Auto-Sync: Off';
+        if (signedOutBox) signedOutBox.classList.remove('hidden');
+        if (signedInBox) signedInBox.classList.add('hidden');
+        if (saveStatus) saveStatus.textContent = 'Saved locally';
+      }
+
+      if (lastSyncLabel) {
+        lastSyncLabel.textContent = lastSyncedAtText;
+      }
+
+      syncGateVisibility();
+    }
+
+    /**
+     * Cleans up active listeners and Firebase app instances cleanly.
+     */
+    async function teardownFirebase() {
+      if (tickSyncDebounceTimer) {
+        clearTimeout(tickSyncDebounceTimer);
+        tickSyncDebounceTimer = null;
+      }
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+      fbUser = null;
+      fbAuth = null;
+      fbDb = null;
+      if (getApps().length > 0) {
+        try {
+          await deleteApp(getApp());
+        } catch (_) {}
+      }
+      fbApp = null;
+      lastSyncedAtText = 'Disconnected (Local only)';
+      updateCloudUI();
+    }
+
+    /**
+     * Pushes current local state to Firestore for the signed-in user.
+     */
+    async function pushLocalStateToFirestore(showFeedback = false) {
+      if (!fbUser || !fbDb || isApplyingRemote) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        lastSyncedAtText = 'Offline — saved locally';
+        updateCloudUI();
+        if (showFeedback) {
+          window.StudyTrackerBridge?.toast?.('Offline: saved locally and will sync when back online.');
+        }
+        return;
+      }
+
+      const snapshot = window.StudyTrackerBridge?.getStateSnapshot?.();
+      if (!snapshot) return;
+
+      try {
+        await setDoc(
+          getUserStateDocRef(fbUser.uid),
+          {
+            state: snapshot,
+            updatedAt: Date.now(),
+            appId: APP_ID,
+          },
+          { merge: true }
+        );
+        lastSyncedAtText = `Live synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        updateCloudUI();
+        if (showFeedback) {
+          window.StudyTrackerBridge?.toast?.('Synced to cloud.');
+        }
+      } catch (err) {
+        console.error('Firestore write error:', err);
+        lastSyncedAtText = 'Cloud write paused (local safe)';
+        updateCloudUI();
+        if (showFeedback) {
+          window.StudyTrackerBridge?.toast?.('Cloud write failed; local data is safe.', 'error');
+        }
+      }
+    }
+
+    /**
+     * Schedules a debounced cloud push for frequent timer ticks while keeping
+     * discrete state mutations immediate.
+     */
+    function scheduleStateCloudPush(isTickEvent) {
+      if (!fbUser || !fbDb || isApplyingRemote) return;
+      if (!isTickEvent) {
+        if (tickSyncDebounceTimer) {
+          clearTimeout(tickSyncDebounceTimer);
+          tickSyncDebounceTimer = null;
+        }
+        pushLocalStateToFirestore(false);
+        return;
+      }
+
+      if (!tickSyncDebounceTimer) {
+        tickSyncDebounceTimer = setTimeout(() => {
+          tickSyncDebounceTimer = null;
+          pushLocalStateToFirestore(false);
+        }, 15000);
+      }
+    }
+
+    /**
+     * Pulls remote state from Firestore and updates local state.
+     */
+    async function pullCloudStateToLocal(showFeedback = false) {
+      if (!fbUser || !fbDb) return;
+      isApplyingRemote = true;
+      try {
+        const snap = await getDoc(getUserStateDocRef(fbUser.uid));
+        if (snap.exists() && snap.data()?.state) {
+          window.StudyTrackerBridge?.applyRemoteState?.(snap.data().state);
+          lastSyncedAtText = `Live pulled ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+          updateCloudUI();
+          if (showFeedback) {
+            window.StudyTrackerBridge?.toast?.('Pulled data from cloud.');
+          }
+        } else if (showFeedback) {
+          isApplyingRemote = false;
+          await pushLocalStateToFirestore(true);
+          return;
+        }
+      } catch (err) {
+        console.error('Firestore read error:', err);
+        if (showFeedback) {
+          window.StudyTrackerBridge?.toast?.('Cloud read failed.', 'error');
+        }
+      } finally {
+        isApplyingRemote = false;
+      }
+    }
+
+    /**
+     * Subscribes to live Firestore document updates for the signed-in user,
+     * ignoring local pending writes and guarding against push feedback loops.
+     */
+    function attachFirestoreListener(uid) {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+      unsubscribeSnapshot = onSnapshot(
+        getUserStateDocRef(uid),
+        (docSnap) => {
+          if (!docSnap.exists() || docSnap.metadata?.hasPendingWrites) return;
+          const payload = docSnap.data();
+          if (!payload?.state) return;
+
+          const current = window.StudyTrackerBridge?.getStateSnapshot?.();
+          if (JSON.stringify(current) === JSON.stringify(payload.state)) return;
+
+          isApplyingRemote = true;
+          try {
+            window.StudyTrackerBridge?.applyRemoteState?.(payload.state);
+            lastSyncedAtText = `Live update ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+            updateCloudUI();
+          } finally {
+            isApplyingRemote = false;
+          }
+        },
+        (err) => {
+          console.error('Firestore snapshot error:', err);
+          lastSyncedAtText = 'Live listener paused (local active)';
+          updateCloudUI();
+        }
+      );
+    }
+
+    /**
+     * Initializes Firebase Auth and Firestore with the supplied config object
+     * and attaches onAuthStateChanged immediately.
+     */
+    async function initFirebaseWithConfig(configObj, persistConfig = true) {
+      if (!configObj || !configObj.apiKey || !configObj.projectId) {
+        throw new Error('Config must contain apiKey and projectId.');
+      }
+
+      await teardownFirebase();
+
+      fbApp = initializeApp(configObj);
+      fbAuth = getAuth(fbApp);
+      fbDb = getFirestore(fbApp);
+
+      if (persistConfig) {
+        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(configObj));
+      }
+
+      lastSyncedAtText = 'Checking session...';
+      updateCloudUI();
+
+      onAuthStateChanged(fbAuth, async (user) => {
+        fbUser = user || null;
+        if (fbUser) {
+          setLocalBypass(false);
+          lastSyncedAtText = 'Connected — live syncing...';
+          updateCloudUI();
+          attachFirestoreListener(fbUser.uid);
+          isApplyingRemote = true;
+          try {
+            const remoteSnap = await getDoc(getUserStateDocRef(fbUser.uid));
+            if (remoteSnap.exists() && remoteSnap.data()?.state) {
+              window.StudyTrackerBridge?.applyRemoteState?.(remoteSnap.data().state);
+              lastSyncedAtText = `Live synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+              updateCloudUI();
+            } else {
+              isApplyingRemote = false;
+              await pushLocalStateToFirestore(false);
+              return;
+            }
+          } catch (err) {
+            console.error('Initial cloud sync error:', err);
+            lastSyncedAtText = 'Local active (cloud sync retry pending)';
+            updateCloudUI();
+          } finally {
+            isApplyingRemote = false;
+          }
+        } else {
+          if (tickSyncDebounceTimer) {
+            clearTimeout(tickSyncDebounceTimer);
+            tickSyncDebounceTimer = null;
+          }
+          if (unsubscribeSnapshot) {
+            unsubscribeSnapshot();
+            unsubscribeSnapshot = null;
+          }
+          lastSyncedAtText = hasLocalBypass() ? 'Local mode (not signed in)' : 'Signed out (local mode)';
+          updateCloudUI();
+        }
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      const configInput = document.getElementById('firebase-config-input');
+      const activeConfig = getOrInitStoredConfig();
+
+      if (configInput) {
+        configInput.value = JSON.stringify(activeConfig, null, 2);
+      }
+
+      syncGateVisibility();
+
+      document.getElementById('gate-theme-light')?.addEventListener('click', () => {
+        window.StudyTrackerBridge?.setTheme?.('light');
+        syncGateThemeButtons();
+      });
+      document.getElementById('gate-theme-dark')?.addEventListener('click', () => {
+        window.StudyTrackerBridge?.setTheme?.('dark');
+        syncGateThemeButtons();
+      });
+
+      document.getElementById('btn-continue-locally')?.addEventListener('click', () => {
+        setLocalBypass(true);
+        lastSyncedAtText = 'Local mode (not signed in)';
+        updateCloudUI();
+        window.StudyTrackerBridge?.toast?.('Continuing locally. Open Cloud Sync anytime to sign in.');
+      });
+
+      const handleGoogleLogin = async () => {
+        if (!fbAuth) {
+          window.StudyTrackerBridge?.toast?.('Save & connect your Firebase config first.', 'error');
+          return;
+        }
+        try {
+          await signInWithPopup(fbAuth, new GoogleAuthProvider());
+          window.StudyTrackerBridge?.toast?.('Signed in with Google. Auto-sync enabled.');
+        } catch (err) {
+          window.StudyTrackerBridge?.toast?.(err.message || 'Google sign-in failed.', 'error');
+        }
+      };
+
+      const handleEmailLogin = async (emailVal, passVal) => {
+        if (!fbAuth) {
+          window.StudyTrackerBridge?.toast?.('Save & connect your Firebase config first.', 'error');
+          return;
+        }
+        const email = (emailVal || '').trim();
+        const password = passVal || '';
+        if (!email || !password) {
+          window.StudyTrackerBridge?.toast?.('Enter email and password.', 'error');
+          return;
+        }
+        try {
+          await signInWithEmailAndPassword(fbAuth, email, password);
+          window.StudyTrackerBridge?.toast?.('Signed in. Auto-sync enabled.');
+        } catch (err) {
+          window.StudyTrackerBridge?.toast?.(err.message || 'Sign-in failed.', 'error');
+        }
+      };
+
+      const handleEmailSignup = async (emailVal, passVal) => {
+        if (!fbAuth) {
+          window.StudyTrackerBridge?.toast?.('Save & connect your Firebase config first.', 'error');
+          return;
+        }
+        const email = (emailVal || '').trim();
+        const password = passVal || '';
+        if (!email || password.length < 6) {
+          window.StudyTrackerBridge?.toast?.('Use an email and a 6+ char password.', 'error');
+          return;
+        }
+        try {
+          await createUserWithEmailAndPassword(fbAuth, email, password);
+          window.StudyTrackerBridge?.toast?.('Account created and signed in. Auto-sync enabled.');
+        } catch (err) {
+          window.StudyTrackerBridge?.toast?.(err.message || 'Sign-up failed.', 'error');
+        }
+      };
+
+      try {
+        await initFirebaseWithConfig(activeConfig, true);
+      } catch (err) {
+        console.warn('Firebase startup initialization error:', err);
+        lastSyncedAtText = 'Local mode';
+        updateCloudUI();
+      }
+
+      window.addEventListener('online', () => {
+        updateCloudUI();
+        if (fbUser && fbDb) {
+          pushLocalStateToFirestore(false);
+        }
+      });
+
+      window.addEventListener('offline', () => {
+        updateCloudUI();
+      });
+
+      window.addEventListener('studytracker:state-saved', (event) => {
+        if (isApplyingRemote) return;
+        const isTickEvent = Boolean(event?.detail?.isTick);
+        scheduleStateCloudPush(isTickEvent);
+      });
+
+      document.getElementById('btn-connect-firebase')?.addEventListener('click', async () => {
+        try {
+          const parsed = parseFirebaseConfigInput(configInput?.value || '');
+          if (configInput) {
+            configInput.value = JSON.stringify(parsed, null, 2);
+          }
+          await initFirebaseWithConfig(parsed, true);
+          window.StudyTrackerBridge?.toast?.('Firebase config saved. Auto-sync activates on sign-in.');
+        } catch (err) {
+          window.StudyTrackerBridge?.toast?.(err.message || 'Invalid Firebase config.', 'error');
+        }
+      });
+
+      document.getElementById('btn-disconnect-firebase')?.addEventListener('click', async () => {
+        localStorage.removeItem(CONFIG_STORAGE_KEY);
+        await teardownFirebase();
+        const resetConfig = getOrInitStoredConfig();
+        if (configInput) {
+          configInput.value = JSON.stringify(resetConfig, null, 2);
+        }
+        window.StudyTrackerBridge?.toast?.('Disconnected from cloud; using local storage.');
+      });
+
+      document.getElementById('btn-google-signin')?.addEventListener('click', handleGoogleLogin);
+      document.getElementById('btn-gate-google-signin')?.addEventListener('click', handleGoogleLogin);
+
+      document.getElementById('btn-email-signin')?.addEventListener('click', () => {
+        handleEmailLogin(
+          document.getElementById('firebase-email-input')?.value,
+          document.getElementById('firebase-password-input')?.value
+        );
+      });
+      document.getElementById('btn-gate-email-signin')?.addEventListener('click', () => {
+        handleEmailLogin(
+          document.getElementById('gate-email-input')?.value,
+          document.getElementById('gate-password-input')?.value
+        );
+      });
+
+      document.getElementById('btn-email-signup')?.addEventListener('click', () => {
+        handleEmailSignup(
+          document.getElementById('firebase-email-input')?.value,
+          document.getElementById('firebase-password-input')?.value
+        );
+      });
+      document.getElementById('btn-gate-email-signup')?.addEventListener('click', () => {
+        handleEmailSignup(
+          document.getElementById('gate-email-input')?.value,
+          document.getElementById('gate-password-input')?.value
+        );
+      });
+
+      document.getElementById('btn-firebase-signout')?.addEventListener('click', async () => {
+        if (!fbAuth) return;
+        try {
+          setLocalBypass(false);
+          await signOut(fbAuth);
+          window.StudyTrackerBridge?.toast?.('Signed out. Data remains saved locally.');
+        } catch (err) {
+          window.StudyTrackerBridge?.toast?.(err.message || 'Sign-out failed.', 'error');
+        }
+      });
+
+      document.getElementById('btn-push-to-cloud')?.addEventListener('click', () => {
+        pushLocalStateToFirestore(true);
+      });
+
+      document.getElementById('btn-pull-from-cloud')?.addEventListener('click', () => {
+        pullCloudStateToLocal(true);
+      });
+    });
+  </script>
+
+  <!-- Core Application Logic (localStorage persistence, Timer, Deadlines, Receipt) -->
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'study_tracker_state_v1';
+
+      /**
+       * Returns local YYYY-MM-DD date string for a Date instance.
+       */
+      function getLocalDateKey(dateObj = new Date()) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      /**
+       * Returns local YYYY-MM month key for a Date instance.
+       */
+      function getLocalMonthKey(dateObj = new Date()) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        return `${y}-${m}`;
+      }
+
+      /**
+       * Returns local YYYY-MM-DDTHH:mm string offset by hoursFromNow.
+       */
+      function offsetLocalDatetime(hoursFromNow) {
+        const dt = new Date(Date.now() + hoursFromNow * 3600 * 1000);
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        const d = String(dt.getDate()).padStart(2, '0');
+        const hh = String(dt.getHours()).padStart(2, '0');
+        const mm = String(dt.getMinutes()).padStart(2, '0');
+        return `${y}-${m}-${d}T${hh}:${mm}`;
+      }
+
+      /**
+       * Creates initial starter state for first-time visitors.
+       */
+      function createDefaultState() {
+        const todayKey = getLocalDateKey();
+        const now = Date.now();
+        return {
+          theme: 'light',
+          activeView: 'timer',
+          selectedDateKey: todayKey,
+          lastAutoDateKey: todayKey,
+          selectedMonthKey: getLocalMonthKey(),
+          dailyGoalHours: 3.0,
+          selectedSubjectId: 'subj-bio',
+          subjects: [
+            { id: 'subj-bio', name: 'Biology', color: '#9C5A3C' },
+            { id: 'subj-chem', name: 'Chemistry', color: '#B57B45' },
+            { id: 'subj-cs', name: 'Computer Science', color: '#6E4730' },
+            { id: 'subj-lit', name: 'Literature', color: '#8C583A' },
+          ],
+          sessions: [
+            {
+              id: 'sess-1',
+              subjectId: 'subj-bio',
+              seconds: 2700,
+              note: 'Cellular respiration notes',
+              dateKey: todayKey,
+              timestamp: now - 7200000,
+            },
+            {
+              id: 'sess-2',
+              subjectId: 'subj-cs',
+              seconds: 1800,
+              note: 'Graph traversal practice',
+              dateKey: todayKey,
+              timestamp: now - 3600000,
+            },
+          ],
+          deadlines: [
+            {
+              id: 'dl-1',
+              title: 'Biology Lab Quiz',
+              subjectId: 'subj-bio',
+              dueAt: offsetLocalDatetime(6),
+              completed: false,
+            },
+            {
+              id: 'dl-2',
+              title: 'Algorithm Problem Set 3',
+              subjectId: 'subj-cs',
+              dueAt: offsetLocalDatetime(30),
+              completed: false,
+            },
+            {
+              id: 'dl-3',
+              title: 'Reading Response Draft',
+              subjectId: 'subj-lit',
+              dueAt: offsetLocalDatetime(-20),
+              completed: false,
+            },
+          ],
+          timer: {
+            mode: 'stopwatch',
+            isRunning: false,
+            timerRunning: false,
+            timerStartTimestamp: null,
+            accumulatedSeconds: 0,
+            lastTickTimestamp: null,
+            elapsedSeconds: 0,
+            targetSeconds: 25 * 60,
+            countdownTotalSeconds: 25 * 60,
+            countdownRemainingSeconds: 25 * 60,
+            note: '',
+          },
+        };
+      }
+
+      /**
+       * Computes live elapsed seconds from wall-clock timestamps so backgrounded
+       * or throttled tabs never lose time.
+       */
+      function getComputedElapsedSeconds(timerObj = state.timer) {
+        const baseSec = Math.max(0, Number(timerObj.accumulatedSeconds ?? timerObj.elapsedSeconds ?? 0));
+        if (!timerObj.isRunning || !timerObj.timerStartTimestamp) {
+          return Math.floor(baseSec);
+        }
+        const activeDeltaSec = Math.max(0, (Date.now() - Number(timerObj.timerStartTimestamp)) / 1000);
+        return Math.floor(baseSec + activeDeltaSec);
+      }
+
+      /**
+       * Computes live countdown remaining seconds from wall-clock elapsed time.
+       */
+      function getComputedRemainingSeconds(timerObj = state.timer) {
+        const target = Math.max(1, Number(timerObj.targetSeconds ?? timerObj.countdownTotalSeconds ?? 25 * 60));
+        const elapsed = getComputedElapsedSeconds(timerObj);
+        return Math.max(0, target - elapsed);
+      }
+
+      /**
+       * Formats total seconds into HH:MM:SS.
+       */
+      function formatHMS(totalSeconds) {
+        const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
+      /**
+       * Formats total seconds into XXh YYm.
+       */
+      function formatHM(totalSeconds) {
+        const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        return `${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m`;
+      }
+
+      /**
+       * Formats session duration compactly for receipt lines.
+       */
+      function formatDurationShort(totalSeconds) {
+        const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+        if (mins > 0) return `${mins}m ${secs}s`;
+        return `${secs}s`;
+      }
+
+      /**
+       * Escapes HTML special characters to prevent XSS in dynamic templates.
+       */
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      /**
+       * Displays a non-blocking toast notification.
+       */
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-cozy border transition-all duration-200 ${
+          type === 'error' ? 'accent-btn border-transparent' : 'surface-card'
+        }`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 220);
+        }, 3200);
+      }
+
+      /**
+       * Loads and migrates saved state from localStorage safely.
+       */
+      function loadState() {
+        const fallback = createDefaultState();
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return fallback;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') return fallback;
+
+          const merged = {
+            theme: parsed.theme === 'dark' ? 'dark' : 'light',
+            activeView: ['timer', 'subjects', 'receipt', 'monthly', 'cloud'].includes(parsed.activeView) ? parsed.activeView : 'timer',
+            selectedDateKey: typeof parsed.selectedDateKey === 'string' && parsed.selectedDateKey ? parsed.selectedDateKey : getLocalDateKey(),
+            lastAutoDateKey: typeof parsed.lastAutoDateKey === 'string' && parsed.lastAutoDateKey ? parsed.lastAutoDateKey : getLocalDateKey(),
+            selectedMonthKey: typeof parsed.selectedMonthKey === 'string' && /^\d{4}-\d{2}$/.test(parsed.selectedMonthKey)
+              ? parsed.selectedMonthKey
+              : getLocalMonthKey(),
+            dailyGoalHours: typeof parsed.dailyGoalHours === 'number' && parsed.dailyGoalHours > 0 ? parsed.dailyGoalHours : fallback.dailyGoalHours,
+            selectedSubjectId: parsed.selectedSubjectId || fallback.selectedSubjectId,
+            subjects: Array.isArray(parsed.subjects) ? parsed.subjects : fallback.subjects,
+            sessions: Array.isArray(parsed.sessions) ? parsed.sessions : fallback.sessions,
+            deadlines: Array.isArray(parsed.deadlines) ? parsed.deadlines : fallback.deadlines,
+            timer: {
+              ...fallback.timer,
+              ...(parsed.timer || {}),
+            },
+          };
+
+          // Migrate legacy timer fields if needed
+          if (typeof merged.timer.accumulatedSeconds !== 'number') {
+            if (merged.timer.mode === 'countdown') {
+              const total = merged.timer.countdownTotalSeconds || 25 * 60;
+              const rem = typeof merged.timer.countdownRemainingSeconds === 'number' ? merged.timer.countdownRemainingSeconds : total;
+              merged.timer.accumulatedSeconds = Math.max(0, total - rem);
+            } else {
+              merged.timer.accumulatedSeconds = Math.max(0, merged.timer.elapsedSeconds || 0);
+            }
+          }
+          if (typeof merged.timer.targetSeconds !== 'number') {
+            merged.timer.targetSeconds = merged.timer.countdownTotalSeconds || 25 * 60;
+          }
+
+          if (merged.timer.isRunning && !merged.timer.timerStartTimestamp && merged.timer.lastTickTimestamp) {
+            merged.timer.timerStartTimestamp = merged.timer.lastTickTimestamp;
+          }
+
+          merged.timer.timerRunning = Boolean(merged.timer.isRunning);
+          merged.timer.elapsedSeconds = getComputedElapsedSeconds(merged.timer);
+          merged.timer.countdownRemainingSeconds = getComputedRemainingSeconds(merged.timer);
+
+          return merged;
+        } catch (err) {
+          console.error('Failed to load state from localStorage:', err);
+          return createDefaultState();
+        }
+      }
+
+      let state = loadState();
+      let overlayFullscreenActive = false;
+
+      /**
+       * Automatically rolls selectedDateKey (and selectedMonthKey if on the previous month)
+       * forward whenever the real-world calendar date changes, while letting manual
+       * date inspections persist during the same day.
+       */
+      function syncCurrentDateRollover(shouldRender = false) {
+        const todayKey = getLocalDateKey();
+        const prevAutoKey = state.lastAutoDateKey;
+        if (prevAutoKey !== todayKey) {
+          const prevMonthKey = prevAutoKey ? prevAutoKey.slice(0, 7) : '';
+          state.selectedDateKey = todayKey;
+          state.lastAutoDateKey = todayKey;
+          if (!state.selectedMonthKey || state.selectedMonthKey === prevMonthKey) {
+            state.selectedMonthKey = todayKey.slice(0, 7);
+          }
+          saveState(true, { isTick: false });
+          if (shouldRender) {
+            renderAll();
+          }
+          return true;
+        }
+        return false;
+      }
+
+      /**
+       * Persists state to localStorage and notifies optional cloud sync bridge.
+       */
+      function saveState(updateBadge = true, options = {}) {
+        const isTick = Boolean(options && options.isTick);
+        try {
+          state.timer.timerRunning = Boolean(state.timer.isRunning);
+          state.timer.elapsedSeconds = getComputedElapsedSeconds(state.timer);
+          state.timer.countdownRemainingSeconds = getComputedRemainingSeconds(state.timer);
+          if (state.timer.isRunning) {
+            state.timer.lastTickTimestamp = Date.now();
+          }
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          if (updateBadge) {
+            const txt = document.getElementById('save-status-text');
+            if (txt && !txt.textContent.includes('Cloud')) txt.textContent = 'Saved locally';
+          }
+          window.dispatchEvent(new CustomEvent('studytracker:state-saved', { detail: { isTick } }));
+        } catch (err) {
+          console.error('Error saving state to localStorage:', err);
+          showToast('Unable to save locally.', 'error');
+        }
+      }
+
+      window.StudyTrackerBridge = {
+        getStateSnapshot: () => JSON.parse(JSON.stringify(state)),
+        applyRemoteState: (remoteState) => {
+          if (!remoteState || typeof remoteState !== 'object') return;
+          const mergedTimer = {
+            ...state.timer,
+            ...(remoteState.timer || {}),
+          };
+          mergedTimer.timerRunning = Boolean(mergedTimer.isRunning);
+          mergedTimer.elapsedSeconds = getComputedElapsedSeconds(mergedTimer);
+          mergedTimer.countdownRemainingSeconds = getComputedRemainingSeconds(mergedTimer);
+          state = {
+            ...state,
+            ...remoteState,
+            timer: mergedTimer,
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          reconcileTimerProgress(false);
+          renderAll();
+        },
+        setTheme: (themeMode) => {
+          state.theme = themeMode === 'dark' ? 'dark' : 'light';
+          saveState(true);
+          applyTheme();
+        },
+        toast: showToast,
+      };
+
+      /**
+       * Applies Latte (light) or Espresso (dark) theme class and active button styling.
+       */
+      function applyTheme() {
+        const root = document.documentElement;
+        const lightBtn = document.getElementById('theme-light-btn');
+        const darkBtn = document.getElementById('theme-dark-btn');
+
+        if (state.theme === 'dark') {
+          root.classList.add('dark');
+        } else {
+          root.classList.remove('dark');
+        }
+
+        if (lightBtn && darkBtn) {
+          lightBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            state.theme === 'light' ? 'accent-btn shadow-xs' : 'text-muted-warm'
+          }`;
+          darkBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            state.theme === 'dark' ? 'accent-btn shadow-xs' : 'text-muted-warm'
+          }`;
+        }
+      }
+
+      /**
+       * Finds a subject by ID or returns a neutral fallback object.
+       */
+      function getSubjectById(id) {
+        return state.subjects.find((s) => s.id === id) || { id: '', name: 'General Study', color: '#9C5A3C' };
+      }
+
+      /**
+       * Ensures selectedSubjectId points to an existing subject when subjects exist.
+       */
+      function ensureValidSelectedSubject() {
+        if (state.subjects.length === 0) {
+          state.selectedSubjectId = '';
+          return;
+        }
+        if (!state.subjects.some((s) => s.id === state.selectedSubjectId)) {
+          state.selectedSubjectId = state.subjects[0].id;
+        }
+      }
+
+      function setActiveView(viewName) {
+        state.activeView = viewName;
+        saveState(true);
+        renderNavigation();
+        closeMobileSidebar();
+      }
+
+      function closeMobileSidebar() {
+        const sb = document.getElementById('app-sidebar');
+        const bd = document.getElementById('sidebar-backdrop');
+        if (sb) sb.classList.add('-translate-x-full');
+        if (bd) bd.classList.add('hidden');
+      }
+
+      function openMobileSidebar() {
+        const sb = document.getElementById('app-sidebar');
+        const bd = document.getElementById('sidebar-backdrop');
+        if (sb) sb.classList.remove('-translate-x-full');
+        if (bd) bd.classList.remove('hidden');
+      }
+
+      function renderNavigation() {
+        const titles = {
+          timer: 'Focus Timer',
+          subjects: 'Subjects & Deadlines',
+          receipt: 'Daily Receipt',
+          monthly: 'Monthly Hours',
+          cloud: 'Cloud Sync',
+        };
+
+        document.getElementById('view-heading').textContent = titles[state.activeView] || 'Focus Timer';
+
+        document.querySelectorAll('.view-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.id !== `view-${state.activeView}`);
+        });
+
+        document.querySelectorAll('.nav-item').forEach((btn) => {
+          const isCurrent = btn.getAttribute('data-nav') === state.activeView;
+          btn.className = `nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer ${
+            isCurrent ? 'accent-btn shadow-xs' : 'text-muted-warm hover:opacity-90 surface-soft/50'
+          }`;
+        });
+
+        const liveBadge = document.getElementById('nav-timer-badge');
+        if (liveBadge) liveBadge.classList.toggle('hidden', !state.timer.isRunning);
+
+        const openDeadlines = state.deadlines.filter((d) => !d.completed).length;
+        const dlBadge = document.getElementById('nav-deadlines-count');
+        if (dlBadge) dlBadge.textContent = String(openDeadlines);
+
+        const daySessions = state.sessions.filter((s) => s.dateKey === state.selectedDateKey).length;
+        const sessBadge = document.getElementById('nav-sessions-count');
+        if (sessBadge) sessBadge.textContent = String(daySessions);
+
+        const activeMonthKey = state.selectedMonthKey || getLocalMonthKey();
+        const monthSeconds = state.sessions
+          .filter((s) => typeof s.dateKey === 'string' && s.dateKey.startsWith(activeMonthKey))
+          .reduce((acc, s) => acc + (s.seconds || 0), 0);
+        const monthlyBadge = document.getElementById('nav-monthly-badge');
+        if (monthlyBadge) {
+          monthlyBadge.textContent = `${(monthSeconds / 3600).toFixed(1)}h`;
+        }
+      }
+
+      function renderSidebarSummary() {
+        const datePicker = document.getElementById('sidebar-date-picker');
+        if (datePicker && document.activeElement !== datePicker) {
+          datePicker.value = state.selectedDateKey;
+        }
+
+        const daySeconds = state.sessions
+          .filter((s) => s.dateKey === state.selectedDateKey)
+          .reduce((acc, s) => acc + (s.seconds || 0), 0);
+
+        const goalSeconds = state.dailyGoalHours * 3600;
+        const pct = goalSeconds > 0 ? Math.min(100, Math.round((daySeconds / goalSeconds) * 100)) : 0;
+
+        document.getElementById('sidebar-day-total').textContent = formatHM(daySeconds);
+        document.getElementById('sidebar-goal-sub').textContent = `${pct}% of ${state.dailyGoalHours}h daily goal`;
+        document.getElementById('header-goal-label').textContent = `${state.dailyGoalHours}h`;
+
+        const isToday = state.selectedDateKey === getLocalDateKey();
+        document.getElementById('timer-goal-date-label').textContent = isToday ? 'Today' : state.selectedDateKey;
+        document.getElementById('timer-goal-summary').textContent = `${formatHM(daySeconds)} of ${state.dailyGoalHours}h (${pct}%)`;
+        document.getElementById('timer-goal-bar').style.width = `${pct}%`;
+      }
+
+      function renderTimerUI() {
+        const t = state.timer;
+        const btnStopwatch = document.getElementById('mode-stopwatch');
+        const btnCountdown = document.getElementById('mode-countdown');
+        const countdownRow = document.getElementById('countdown-preset-row');
+        const clockEl = document.getElementById('timer-clock');
+        const startPauseBtn = document.getElementById('btn-timer-start-pause');
+        const noteInput = document.getElementById('timer-session-note');
+
+        const liveElapsed = getComputedElapsedSeconds(t);
+        const liveRemaining = getComputedRemainingSeconds(t);
+        const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
+
+        if (noteInput && document.activeElement !== noteInput) {
+          noteInput.value = t.note || '';
+        }
+
+        if (t.mode === 'stopwatch') {
+          btnStopwatch.className = 'px-4 py-1.5 rounded-xl text-xs font-bold transition accent-btn cursor-pointer';
+          btnCountdown.className = 'px-4 py-1.5 rounded-xl text-xs font-semibold transition text-muted-warm cursor-pointer';
+          countdownRow.classList.add('hidden');
+          countdownRow.classList.remove('flex');
+          clockEl.textContent = formatHMS(liveElapsed);
+          document.title = t.isRunning ? `${formatHMS(liveElapsed)} • Study Tracker` : 'Study Tracker';
+        } else {
+          btnCountdown.className = 'px-4 py-1.5 rounded-xl text-xs font-bold transition accent-btn cursor-pointer';
+          btnStopwatch.className = 'px-4 py-1.5 rounded-xl text-xs font-semibold transition text-muted-warm cursor-pointer';
+          countdownRow.classList.remove('hidden');
+          countdownRow.classList.add('flex');
+          clockEl.textContent = formatHMS(liveRemaining);
+          document.title = t.isRunning ? `${formatHMS(liveRemaining)} • Study Tracker` : 'Study Tracker';
+          const customMinsInput = document.getElementById('countdown-custom-mins');
+          if (customMinsInput && document.activeElement !== customMinsInput) {
+            customMinsInput.value = Math.max(1, Math.round(targetSec / 60));
+          }
+        }
+
+        if (t.isRunning) {
+          startPauseBtn.textContent = 'Pause';
+        } else {
+          startPauseBtn.textContent =
+            (t.mode === 'stopwatch' && liveElapsed > 0) ||
+            (t.mode === 'countdown' && liveRemaining < targetSec)
+              ? 'Resume'
+              : 'Start Session';
+        }
+
+        const activeSubj = getSubjectById(state.selectedSubjectId);
+        const swatch = document.getElementById('timer-subject-swatch');
+        if (swatch) swatch.style.backgroundColor = activeSubj.color;
+      }
+
+      function renderSubjectSelects() {
+        const timerSelect = document.getElementById('timer-subject-select');
+        const deadlineSelect = document.getElementById('deadline-subject');
+        const filterSelect = document.getElementById('deadline-filter-subject');
+        const currentFilterVal = filterSelect.value || 'ALL';
+
+        if (state.subjects.length === 0) {
+          timerSelect.innerHTML = '<option value="">Add a subject first</option>';
+          deadlineSelect.innerHTML = '<option value="">Add a subject first</option>';
+          filterSelect.innerHTML = '<option value="ALL">All Subjects</option>';
+          return;
+        }
+
+        timerSelect.innerHTML = state.subjects
+          .map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === state.selectedSubjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
+          .join('');
+
+        deadlineSelect.innerHTML = state.subjects
+          .map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === state.selectedSubjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
+          .join('');
+
+        filterSelect.innerHTML =
+          '<option value="ALL">All Subjects</option>' +
+          state.subjects
+            .map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === currentFilterVal ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
+            .join('');
+      }
+
+      function renderSubjects() {
+        const listEl = document.getElementById('subjects-list');
+        if (state.subjects.length === 0) {
+          listEl.innerHTML = `
+            <div class="text-center py-8 px-4 rounded-2xl surface-soft border border-dashed text-muted-warm text-sm">
+              No subjects yet.
+            </div>
+          `;
+          return;
+        }
+
+        const dateKey = state.selectedDateKey;
+        listEl.innerHTML = state.subjects
+          .map((subj) => {
+            const totalSec = state.sessions
+              .filter((sess) => sess.subjectId === subj.id)
+              .reduce((acc, sess) => acc + (sess.seconds || 0), 0);
+            const daySec = state.sessions
+              .filter((sess) => sess.subjectId === subj.id && sess.dateKey === dateKey)
+              .reduce((acc, sess) => acc + (sess.seconds || 0), 0);
+            const isSelected = subj.id === state.selectedSubjectId;
+
+            return `
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border surface-soft">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0" style="background-color: ${escapeHtml(subj.color)}"></span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <h4 class="font-semibold text-sm truncate">${escapeHtml(subj.name)}</h4>
+                      ${isSelected ? '<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full surface-control">Selected</span>' : ''}
+                    </div>
+                    <p class="text-xs text-muted-warm font-mono mt-0.5">
+                      Selected day: <strong>${formatHM(daySec)}</strong> • All-time: <strong>${formatHM(totalSec)}</strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="flex items-center flex-wrap gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-action="select-subject"
+                    data-id="${escapeHtml(subj.id)}"
+                    class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold cursor-pointer"
+                  >
+                    Use in Timer
+                  </button>
+                  <button
+                    type="button"
+                    data-action="quick-log"
+                    data-id="${escapeHtml(subj.id)}"
+                    data-minutes="15"
+                    class="px-2.5 py-1.5 rounded-xl surface-control border text-xs font-mono font-bold cursor-pointer"
+                  >
+                    +15m
+                  </button>
+                  <button
+                    type="button"
+                    data-action="quick-log"
+                    data-id="${escapeHtml(subj.id)}"
+                    data-minutes="30"
+                    class="px-2.5 py-1.5 rounded-xl surface-control border text-xs font-mono font-bold cursor-pointer"
+                  >
+                    +30m
+                  </button>
+                  <button
+                    type="button"
+                    data-action="edit-subject"
+                    data-id="${escapeHtml(subj.id)}"
+                    class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold text-muted-warm cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    data-action="delete-subject"
+                    data-id="${escapeHtml(subj.id)}"
+                    class="p-1.5 rounded-xl surface-card border text-muted-warm cursor-pointer"
+                    title="Delete subject"
+                    aria-label="Delete subject"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function getDeadlineStatusBadge(deadline) {
+        if (deadline.completed) {
+          return { label: 'Completed', isAccent: false };
+        }
+        const dueMs = new Date(deadline.dueAt).getTime();
+        const nowMs = Date.now();
+        const diffHours = (dueMs - nowMs) / (1000 * 60 * 60);
+
+        if (diffHours < 0) {
+          return { label: 'Overdue', isAccent: true };
+        }
+        if (diffHours <= 24) {
+          const hrsLeft = Math.max(1, Math.ceil(diffHours));
+          return { label: `Due in ${hrsLeft}h`, isAccent: true };
+        }
+        const daysLeft = Math.ceil(diffHours / 24);
+        return { label: `In ${daysLeft}d`, isAccent: false };
+      }
+
+      function renderDeadlines() {
+        const listEl = document.getElementById('deadlines-list');
+        const filterVal = document.getElementById('deadline-filter-subject').value || 'ALL';
+
+        const filtered = state.deadlines
+          .filter((d) => filterVal === 'ALL' || d.subjectId === filterVal)
+          .sort((a, b) => {
+            if (a.completed !== b.completed) return a.completed ? 1 : -1;
+            return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
+          });
+
+        if (filtered.length === 0) {
+          listEl.innerHTML = `
+            <div class="text-center py-7 px-4 rounded-2xl surface-soft border border-dashed text-muted-warm text-sm">
+              No deadlines to show.
+            </div>
+          `;
+          return;
+        }
+
+        listEl.innerHTML = filtered
+          .map((dl) => {
+            const subj = getSubjectById(dl.subjectId);
+            const badge = getDeadlineStatusBadge(dl);
+            const dueFormatted = new Date(dl.dueAt).toLocaleString([], {
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+
+            return `
+              <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl border surface-soft ${dl.completed ? 'opacity-65' : ''}">
+                <div class="flex items-start sm:items-center gap-3 min-w-0">
+                  <input
+                    type="checkbox"
+                    data-action="toggle-deadline"
+                    data-id="${escapeHtml(dl.id)}"
+                    ${dl.completed ? 'checked' : ''}
+                    class="mt-1 sm:mt-0 w-4 h-4 rounded cursor-pointer"
+                    style="accent-color: var(--accent)"
+                  />
+                  <div class="min-w-0">
+                    <p class="text-sm font-semibold truncate ${dl.completed ? 'line-through text-muted-warm' : ''}">
+                      ${escapeHtml(dl.title)}
+                    </p>
+                    <div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-muted-warm">
+                      <span class="inline-flex items-center gap-1.5 font-medium">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${escapeHtml(subj.color)}"></span>
+                        ${escapeHtml(subj.name)}
+                      </span>
+                      <span>•</span>
+                      <span class="font-mono text-[11px]">${escapeHtml(dueFormatted)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                    badge.isAccent ? 'accent-btn border-transparent' : 'surface-card text-muted-warm'
+                  }">
+                    ${escapeHtml(badge.label)}
+                  </span>
+                  <button
+                    type="button"
+                    data-action="delete-deadline"
+                    data-id="${escapeHtml(dl.id)}"
+                    class="p-1.5 rounded-xl surface-card border text-muted-warm cursor-pointer"
+                    title="Delete deadline"
+                    aria-label="Delete deadline"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function buildReceiptData() {
+        const targetKey = state.selectedDateKey || getLocalDateKey();
+        const [y, m, d] = targetKey.split('-').map(Number);
+        const displayDate = new Date(y || new Date().getFullYear(), (m || 1) - 1, d || 1);
+        const dateStr = displayDate.toLocaleDateString([], {
+          weekday: 'short',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        });
+
+        const daySessions = state.sessions
+          .filter((s) => s.dateKey === targetKey)
+          .sort((a, b) => a.timestamp - b.timestamp);
+
+        const subjectTotals = {};
+        let totalSeconds = 0;
+
+        for (const sess of daySessions) {
+          const sec = sess.seconds || 0;
+          totalSeconds += sec;
+          subjectTotals[sess.subjectId] = (subjectTotals[sess.subjectId] || 0) + sec;
+        }
+
+        const dayDeadlines = state.deadlines.filter(
+          (dl) => getLocalDateKey(new Date(dl.dueAt)) === targetKey
+        );
+
+        const goalSeconds = state.dailyGoalHours * 3600;
+        const goalPct = goalSeconds > 0 ? Math.min(100, Math.round((totalSeconds / goalSeconds) * 100)) : 0;
+
+        return {
+          targetKey,
+          dateStr,
+          daySessions,
+          subjectTotals,
+          dayDeadlines,
+          totalSeconds,
+          goalPct,
+        };
+      }
+
+      function renderReceipt() {
+        const r = buildReceiptData();
+        document.getElementById('receipt-date-line').textContent = `${r.dateStr} (${r.targetKey})`;
+
+        const sessListEl = document.getElementById('receipt-sessions-list');
+        if (r.daySessions.length === 0) {
+          sessListEl.innerHTML = '<p class="text-muted-warm italic text-xs">No study sessions recorded.</p>';
+        } else {
+          sessListEl.innerHTML = r.daySessions
+            .map((s) => {
+              const subj = getSubjectById(s.subjectId);
+              return `
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-bold truncate">${escapeHtml(subj.name)}</div>
+                    ${s.note ? `<div class="text-[11px] text-muted-warm truncate">${escapeHtml(s.note)}</div>` : ''}
+                  </div>
+                  <span class="font-bold shrink-0">${formatDurationShort(s.seconds)}</span>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        const breakdownEl = document.getElementById('receipt-subject-breakdown');
+        const entries = Object.entries(r.subjectTotals);
+        if (entries.length === 0) {
+          breakdownEl.innerHTML = '<p class="text-muted-warm italic text-xs">—</p>';
+        } else {
+          breakdownEl.innerHTML = entries
+            .map(([sid, sec]) => {
+              const subj = getSubjectById(sid);
+              return `
+                <div class="flex items-center justify-between text-xs">
+                  <span class="truncate pr-2">${escapeHtml(subj.name)}</span>
+                  <span class="font-bold shrink-0">${formatHM(sec)}</span>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        const dlEl = document.getElementById('receipt-deadlines-today');
+        if (r.dayDeadlines.length === 0) {
+          dlEl.innerHTML = '<p class="text-muted-warm italic text-xs">No deadlines due on this date.</p>';
+        } else {
+          dlEl.innerHTML = r.dayDeadlines
+            .map((dl) => {
+              const subj = getSubjectById(dl.subjectId);
+              const mark = dl.completed ? '[x]' : '[ ]';
+              return `
+                <div class="flex items-center justify-between gap-2 text-xs">
+                  <span class="truncate">${mark} ${escapeHtml(dl.title)}</span>
+                  <span class="text-[11px] text-muted-warm shrink-0">${escapeHtml(subj.name)}</span>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        document.getElementById('receipt-grand-total').textContent = formatHMS(r.totalSeconds);
+        document.getElementById('receipt-goal-status').textContent = `${r.goalPct}% of ${state.dailyGoalHours}h`;
+      }
+
+      function formatReceiptAsPlainText() {
+        const r = buildReceiptData();
+        const lines = [
+          '====================================',
+          '           STUDY TRACKER            ',
+          `  Date: ${r.dateStr} (${r.targetKey})`,
+          '====================================',
+          'SESSIONS:',
+        ];
+
+        if (r.daySessions.length === 0) {
+          lines.push('  (None recorded)');
+        } else {
+          for (const s of r.daySessions) {
+            const subj = getSubjectById(s.subjectId);
+            lines.push(`  - ${subj.name}: ${formatDurationShort(s.seconds)}${s.note ? ` [${s.note}]` : ''}`);
+          }
+        }
+
+        lines.push('------------------------------------');
+        lines.push('BY SUBJECT:');
+        const subEntries = Object.entries(r.subjectTotals);
+        if (subEntries.length === 0) {
+          lines.push('  (None)');
+        } else {
+          for (const [sid, sec] of subEntries) {
+            lines.push(`  - ${getSubjectById(sid).name}: ${formatHM(sec)}`);
+          }
+        }
+
+        lines.push('------------------------------------');
+        lines.push(`TOTAL STUDIED: ${formatHMS(r.totalSeconds)}`);
+        lines.push(`DAILY GOAL:    ${r.goalPct}% of ${state.dailyGoalHours}h`);
+        lines.push('====================================');
+        return lines.join('\n');
+      }
+
+      /**
+       * Renders the Monthly Hours view: total hours, active study days, daily average,
+       * subject share bars, and clickable daily totals for the selected YYYY-MM month.
+       */
+      function renderMonthlyView() {
+        const monthKey = /^\d{4}-\d{2}$/.test(state.selectedMonthKey || '')
+          ? state.selectedMonthKey
+          : getLocalMonthKey();
+        state.selectedMonthKey = monthKey;
+
+        const [yearNum, monthNum] = monthKey.split('-').map(Number);
+        const monthDate = new Date(yearNum, monthNum - 1, 1);
+        const monthLabel = monthDate.toLocaleDateString([], { month: 'long', year: 'numeric' });
+
+        const headingEl = document.getElementById('monthly-heading-title');
+        if (headingEl) headingEl.textContent = monthLabel;
+
+        const pickerEl = document.getElementById('monthly-picker');
+        if (pickerEl && document.activeElement !== pickerEl) {
+          pickerEl.value = monthKey;
+        }
+
+        const monthSessions = state.sessions.filter(
+          (s) => typeof s.dateKey === 'string' && s.dateKey.startsWith(monthKey)
+        );
+
+        let totalSeconds = 0;
+        const subjectSecondsMap = {};
+        const daySecondsMap = {};
+
+        for (const sess of monthSessions) {
+          const sec = Math.max(0, Number(sess.seconds) || 0);
+          totalSeconds += sec;
+          subjectSecondsMap[sess.subjectId] = (subjectSecondsMap[sess.subjectId] || 0) + sec;
+          daySecondsMap[sess.dateKey] = (daySecondsMap[sess.dateKey] || 0) + sec;
+        }
+
+        const activeDaysEntries = Object.entries(daySecondsMap).sort((a, b) => b[0].localeCompare(a[0]));
+        const activeDaysCount = activeDaysEntries.length;
+        const totalHours = totalSeconds / 3600;
+        const avgHours = activeDaysCount > 0 ? totalHours / activeDaysCount : 0;
+
+        let bestDayLabel = '—';
+        if (activeDaysEntries.length > 0) {
+          const bestEntry = [...activeDaysEntries].sort((a, b) => b[1] - a[1])[0];
+          bestDayLabel = `${bestEntry[0]} (${(bestEntry[1] / 3600).toFixed(2)}h)`;
+        }
+
+        document.getElementById('monthly-total-hours').textContent = `${totalHours.toFixed(2)} hrs`;
+        document.getElementById('monthly-total-hm').textContent = formatHM(totalSeconds);
+        document.getElementById('monthly-active-days').textContent = `${activeDaysCount} ${activeDaysCount === 1 ? 'day' : 'days'}`;
+        document.getElementById('monthly-sessions-total').textContent = `${monthSessions.length} ${monthSessions.length === 1 ? 'session' : 'sessions'} logged`;
+        document.getElementById('monthly-daily-avg').textContent = `${avgHours.toFixed(2)} hrs`;
+        document.getElementById('monthly-best-day').textContent = `Best day: ${bestDayLabel}`;
+
+        const subjListEl = document.getElementById('monthly-subjects-list');
+        const subjEntries = Object.entries(subjectSecondsMap).sort((a, b) => b[1] - a[1]);
+        if (subjEntries.length === 0) {
+          subjListEl.innerHTML = '<p class="text-xs text-muted-warm italic">No study hours recorded in this month yet.</p>';
+        } else {
+          subjListEl.innerHTML = subjEntries
+            .map(([sid, sec]) => {
+              const subj = getSubjectById(sid);
+              const pct = totalSeconds > 0 ? Math.round((sec / totalSeconds) * 100) : 0;
+              const hrs = (sec / 3600).toFixed(2);
+              return `
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="inline-flex items-center gap-2 font-semibold truncate">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${escapeHtml(subj.color)}"></span>
+                      <span class="truncate">${escapeHtml(subj.name)}</span>
+                    </span>
+                    <span class="font-mono font-bold shrink-0">${hrs} hrs (${formatHM(sec)} • ${pct}%)</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full surface-control overflow-hidden">
+                    <div class="h-full rounded-full transition-all duration-300" style="width: ${pct}%; background-color: ${escapeHtml(subj.color)}"></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        const daysListEl = document.getElementById('monthly-days-list');
+        if (activeDaysEntries.length === 0) {
+          daysListEl.innerHTML = '<p class="text-xs text-muted-warm italic">No daily logs for this month.</p>';
+        } else {
+          const maxDaySec = Math.max(...activeDaysEntries.map(([, sec]) => sec), 1);
+          daysListEl.innerHTML = activeDaysEntries
+            .map(([dKey, sec]) => {
+              const [dy, dm, dd] = dKey.split('-').map(Number);
+              const dObj = new Date(dy, dm - 1, dd);
+              const friendlyDate = dObj.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+              const barPct = Math.max(6, Math.round((sec / maxDaySec) * 100));
+              const hrs = (sec / 3600).toFixed(2);
+              return `
+                <button
+                  type="button"
+                  data-action="open-day-receipt"
+                  data-date="${escapeHtml(dKey)}"
+                  class="w-full text-left p-2.5 rounded-xl surface-card border hover:opacity-95 transition flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="font-semibold">${escapeHtml(friendlyDate)} <span class="font-mono text-[11px] text-muted-warm">(${escapeHtml(dKey)})</span></span>
+                      <span class="font-mono font-bold">${hrs} hrs (${formatHM(sec)})</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full surface-control overflow-hidden">
+                      <div class="h-full rounded-full" style="width: ${barPct}%; background-color: var(--accent)"></div>
+                    </div>
+                  </div>
+                </button>
+              `;
+            })
+            .join('');
+        }
+      }
+
+      function renderAll() {
+        applyTheme();
+        ensureValidSelectedSubject();
+        renderNavigation();
+        renderSidebarSummary();
+        renderTimerUI();
+        renderSubjectSelects();
+        renderSubjects();
+        renderDeadlines();
+        renderReceipt();
+        renderMonthlyView();
+      }
+
+      /**
+       * Finalizes a completed countdown session (including when completed while
+       * the tab was hidden), logs it to the Daily Receipt, and resets cleanly.
+       */
+      function completeCountdownSession(notifyUser = true) {
+        const t = state.timer;
+        const completedSeconds = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
+
+        t.isRunning = false;
+        t.timerRunning = false;
+        t.timerStartTimestamp = null;
+        t.lastTickTimestamp = null;
+        t.accumulatedSeconds = 0;
+        t.elapsedSeconds = 0;
+        t.countdownTotalSeconds = completedSeconds;
+        t.countdownRemainingSeconds = completedSeconds;
+
+        if (state.selectedSubjectId && state.subjects.length > 0) {
+          const noteInput = document.getElementById('timer-session-note');
+          const noteVal = ((noteInput ? noteInput.value : t.note) || '').trim();
+          state.sessions.push({
+            id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            subjectId: state.selectedSubjectId,
+            seconds: completedSeconds,
+            note: noteVal || 'Completed countdown session',
+            dateKey: state.selectedDateKey || getLocalDateKey(),
+            timestamp: Date.now(),
+          });
+          t.note = '';
+          if (noteInput) noteInput.value = '';
+        }
+
+        saveState(true, { isTick: false });
+        renderAll();
+        if (notifyUser) {
+          showToast(`Countdown finished! Logged ${formatDurationShort(completedSeconds)} to receipt.`);
+        }
+      }
+
+      /**
+       * Reconciles wall-clock elapsed/remaining time on tick or tab focus return.
+       */
+      function reconcileTimerProgress(isTickEvent = false) {
+        const t = state.timer;
+        if (!t.isRunning) {
+          renderTimerUI();
+          return;
+        }
+
+        const liveElapsed = getComputedElapsedSeconds(t);
+        t.elapsedSeconds = liveElapsed;
+
+        if (t.mode === 'countdown') {
+          const liveRemaining = getComputedRemainingSeconds(t);
+          t.countdownRemainingSeconds = liveRemaining;
+          if (liveRemaining <= 0) {
+            completeCountdownSession(true);
+            return;
+          }
+        }
+
+        if (isTickEvent) {
+          saveState(false, { isTick: true });
+        }
+        renderTimerUI();
+      }
+
+      function tickTimer() {
+        reconcileTimerProgress(true);
+      }
+
+      function startOrPauseTimer() {
+        const t = state.timer;
+        if (t.isRunning) {
+          // Freeze wall-clock elapsed seconds into accumulatedSeconds upon pause
+          const frozenElapsed = getComputedElapsedSeconds(t);
+          t.accumulatedSeconds = frozenElapsed;
+          t.elapsedSeconds = frozenElapsed;
+          t.countdownRemainingSeconds = getComputedRemainingSeconds({
+            ...t,
+            isRunning: false,
+            timerStartTimestamp: null,
+            accumulatedSeconds: frozenElapsed,
+          });
+          t.isRunning = false;
+          t.timerRunning = false;
+          t.timerStartTimestamp = null;
+          t.lastTickTimestamp = null;
+          saveState(true, { isTick: false });
+          renderNavigation();
+          renderTimerUI();
+        } else {
+          const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
+          if (t.mode === 'countdown' && getComputedRemainingSeconds(t) <= 0) {
+            t.accumulatedSeconds = 0;
+            t.elapsedSeconds = 0;
+            t.countdownRemainingSeconds = targetSec;
+          }
+          t.isRunning = true;
+          t.timerRunning = true;
+          t.timerStartTimestamp = Date.now();
+          t.lastTickTimestamp = Date.now();
+          saveState(true, { isTick: false });
+          renderNavigation();
+          renderTimerUI();
+        }
+      }
+
+      function resetTimer() {
+        const t = state.timer;
+        const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
+        t.isRunning = false;
+        t.timerRunning = false;
+        t.timerStartTimestamp = null;
+        t.lastTickTimestamp = null;
+        t.accumulatedSeconds = 0;
+        t.elapsedSeconds = 0;
+        t.targetSeconds = targetSec;
+        t.countdownTotalSeconds = targetSec;
+        t.countdownRemainingSeconds = targetSec;
+        saveState(true, { isTick: false });
+        renderNavigation();
+        renderTimerUI();
+        showToast('Timer reset.');
+      }
+
+      function logCurrentTimerSession() {
+        const t = state.timer;
+        const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
+        const liveElapsed = getComputedElapsedSeconds(t);
+        const secondsToLog =
+          t.mode === 'stopwatch'
+            ? liveElapsed
+            : Math.min(targetSec, liveElapsed);
+
+        if (secondsToLog < 1) {
+          showToast('No elapsed time to log.');
+          return;
+        }
+        if (!state.selectedSubjectId || state.subjects.length === 0) {
+          showToast('Add or select a subject first.', 'error');
+          return;
+        }
+
+        const noteVal = (document.getElementById('timer-session-note').value || '').trim();
+        const targetDateKey = state.selectedDateKey || getLocalDateKey();
+
+        state.sessions.push({
+          id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          subjectId: state.selectedSubjectId,
+          seconds: secondsToLog,
+          note: noteVal,
+          dateKey: targetDateKey,
+          timestamp: Date.now(),
+        });
+
+        t.isRunning = false;
+        t.timerRunning = false;
+        t.timerStartTimestamp = null;
+        t.lastTickTimestamp = null;
+        t.accumulatedSeconds = 0;
+        t.elapsedSeconds = 0;
+        t.targetSeconds = targetSec;
+        t.countdownTotalSeconds = targetSec;
+        t.countdownRemainingSeconds = targetSec;
+        t.note = '';
+        document.getElementById('timer-session-note').value = '';
+
+        saveState(true, { isTick: false });
+        renderAll();
+        showToast(`Logged ${formatDurationShort(secondsToLog)} to ${getSubjectById(state.selectedSubjectId).name}.`);
+      }
+
+      function isAnyFullscreenActive() {
+        return Boolean(document.fullscreenElement || overlayFullscreenActive);
+      }
+
+      function syncFullscreenButtonUI() {
+        const active = isAnyFullscreenActive();
+        const enterIcon = document.getElementById('fs-icon-enter');
+        const exitIcon = document.getElementById('fs-icon-exit');
+        const label = document.getElementById('fs-btn-label');
+        if (enterIcon && exitIcon && label) {
+          enterIcon.classList.toggle('hidden', active);
+          exitIcon.classList.toggle('hidden', !active);
+          label.textContent = active ? 'Exit Fullscreen' : 'Fullscreen';
+        }
+      }
+
+      async function toggleTimerFullscreen() {
+        const card = document.getElementById('timer-card');
+        if (!card) return;
+
+        if (isAnyFullscreenActive()) {
+          if (document.fullscreenElement) {
+            try {
+              await document.exitFullscreen();
+            } catch (_) {}
+          }
+          overlayFullscreenActive = false;
+          card.classList.remove('fs-overlay-active');
+          syncFullscreenButtonUI();
+          return;
+        }
+
+        if (card.requestFullscreen) {
+          try {
+            await card.requestFullscreen();
+            syncFullscreenButtonUI();
+            return;
+          } catch (_) {}
+        }
+
+        overlayFullscreenActive = true;
+        card.classList.add('fs-overlay-active');
+        syncFullscreenButtonUI();
+      }
+
+      function attachEvents() {
+        const updateClock = () => {
+          const el = document.getElementById('live-clock');
+          if (el) {
+            el.textContent = new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            });
+          }
+          syncCurrentDateRollover(true);
+        };
+        updateClock();
+        setInterval(updateClock, 1000);
+        setInterval(tickTimer, 1000);
+
+        // Immediately recalculate exact elapsed/remaining time and date rollover when returning to tab
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) {
+            syncCurrentDateRollover(true);
+            reconcileTimerProgress(false);
+          }
+        });
+        window.addEventListener('focus', () => {
+          syncCurrentDateRollover(true);
+          reconcileTimerProgress(false);
+        });
+
+        document.getElementById('btn-open-sidebar').addEventListener('click', openMobileSidebar);
+        document.getElementById('btn-close-sidebar').addEventListener('click', closeMobileSidebar);
+        document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+
+        document.querySelectorAll('.nav-item').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const view = btn.getAttribute('data-nav');
+            if (view) setActiveView(view);
+          });
+        });
+
+        document.getElementById('theme-light-btn').addEventListener('click', () => {
+          state.theme = 'light';
+          saveState(true);
+          applyTheme();
+        });
+        document.getElementById('theme-dark-btn').addEventListener('click', () => {
+          state.theme = 'dark';
+          saveState(true);
+          applyTheme();
+        });
+
+        document.getElementById('sidebar-date-picker').addEventListener('change', (e) => {
+          if (e.target.value) {
+            state.selectedDateKey = e.target.value;
+            state.selectedMonthKey = e.target.value.slice(0, 7);
+            saveState(true);
+            renderSidebarSummary();
+            renderSubjects();
+            renderReceipt();
+            renderMonthlyView();
+            renderNavigation();
+          }
+        });
+
+        document.getElementById('btn-jump-today').addEventListener('click', () => {
+          const todayKey = getLocalDateKey();
+          state.selectedDateKey = todayKey;
+          state.lastAutoDateKey = todayKey;
+          state.selectedMonthKey = todayKey.slice(0, 7);
+          saveState(true);
+          renderSidebarSummary();
+          renderSubjects();
+          renderReceipt();
+          renderMonthlyView();
+          renderNavigation();
+        });
+
+        const shiftSelectedMonth = (delta) => {
+          const [y, m] = (state.selectedMonthKey || getLocalMonthKey()).split('-').map(Number);
+          const shifted = new Date(y, m - 1 + delta, 1);
+          state.selectedMonthKey = getLocalMonthKey(shifted);
+          saveState(true);
+          renderMonthlyView();
+          renderNavigation();
+        };
+
+        document.getElementById('btn-month-prev').addEventListener('click', () => shiftSelectedMonth(-1));
+        document.getElementById('btn-month-next').addEventListener('click', () => shiftSelectedMonth(1));
+        document.getElementById('btn-month-current').addEventListener('click', () => {
+          state.selectedMonthKey = getLocalMonthKey();
+          saveState(true);
+          renderMonthlyView();
+          renderNavigation();
+        });
+        document.getElementById('monthly-picker').addEventListener('change', (e) => {
+          if (e.target.value) {
+            state.selectedMonthKey = e.target.value;
+            saveState(true);
+            renderMonthlyView();
+            renderNavigation();
+          }
+        });
+        document.getElementById('monthly-days-list').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action="open-day-receipt"]');
+          if (!btn) return;
+          const dateKey = btn.getAttribute('data-date');
+          if (dateKey) {
+            state.selectedDateKey = dateKey;
+            setActiveView('receipt');
+            renderSidebarSummary();
+            renderReceipt();
+          }
+        });
+
+        document.getElementById('deadlines-list').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action="delete-deadline"]');
+          if (!btn) return;
+          state.deadlines = state.deadlines.filter((d) => d.id !== btn.getAttribute('data-id'));
+          saveState(true);
+          renderNavigation();
+          renderDeadlines();
+          renderReceipt();
+          showToast('Deadline removed.');
+        });
+
+        const goalModal = document.getElementById('goal-modal');
+        document.getElementById('btn-edit-goal').addEventListener('click', () => {
+          document.getElementById('goal-hours-input').value = state.dailyGoalHours;
+          goalModal.classList.remove('hidden');
+          goalModal.classList.add('flex');
+        });
+        document.getElementById('btn-cancel-goal').addEventListener('click', () => {
+          goalModal.classList.add('hidden');
+          goalModal.classList.remove('flex');
+        });
+        document.getElementById('goal-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const val = parseFloat(document.getElementById('goal-hours-input').value);
+          if (!isNaN(val) && val > 0 && val <= 24) {
+            state.dailyGoalHours = Math.round(val * 100) / 100;
+            saveState(true);
+            renderSidebarSummary();
+            renderReceipt();
+            goalModal.classList.add('hidden');
+            goalModal.classList.remove('flex');
+            showToast(`Daily goal set to ${state.dailyGoalHours}h.`);
+          }
+        });
+
+        const resetModal = document.getElementById('reset-modal');
+        document.getElementById('btn-reset-data').addEventListener('click', () => {
+          resetModal.classList.remove('hidden');
+          resetModal.classList.add('flex');
+        });
+        document.getElementById('btn-reset-cancel').addEventListener('click', () => {
+          resetModal.classList.add('hidden');
+          resetModal.classList.remove('flex');
+        });
+        document.getElementById('btn-reset-samples').addEventListener('click', () => {
+          const keepTheme = state.theme;
+          state = createDefaultState();
+          state.theme = keepTheme;
+          saveState(true);
+          renderAll();
+          resetModal.classList.add('hidden');
+          resetModal.classList.remove('flex');
+          showToast('Sample data restored.');
+        });
+        document.getElementById('btn-reset-wipe').addEventListener('click', () => {
+          state = {
+            theme: state.theme,
+            activeView: 'timer',
+            selectedDateKey: getLocalDateKey(),
+            dailyGoalHours: 2.0,
+            selectedSubjectId: '',
+            subjects: [],
+            sessions: [],
+            deadlines: [],
+            timer: {
+              mode: 'stopwatch',
+              isRunning: false,
+              timerRunning: false,
+              timerStartTimestamp: null,
+              accumulatedSeconds: 0,
+              lastTickTimestamp: null,
+              elapsedSeconds: 0,
+              targetSeconds: 25 * 60,
+              countdownTotalSeconds: 25 * 60,
+              countdownRemainingSeconds: 25 * 60,
+              note: '',
+            },
+          };
+          saveState(true);
+          renderAll();
+          resetModal.classList.add('hidden');
+          resetModal.classList.remove('flex');
+          showToast('All local data cleared.');
+        });
+
+        document.getElementById('btn-export-json').addEventListener('click', () => {
+          try {
+            const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `study-tracker-${getLocalDateKey()}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showToast('Exported JSON backup.');
+          } catch (_) {
+            showToast('Export failed.', 'error');
+          }
+        });
+
+        document.getElementById('btn-copy-receipt').addEventListener('click', () => {
+          const text = formatReceiptAsPlainText();
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'absolute';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            showToast('Receipt copied.');
+          } catch (_) {
+            showToast('Copy failed.', 'error');
+          }
+          ta.remove();
+        });
+
+        document.getElementById('btn-print-receipt').addEventListener('click', () => {
+          window.print();
+        });
+
+        const dlDtInput = document.getElementById('deadline-datetime');
+        if (dlDtInput && !dlDtInput.value) {
+          dlDtInput.value = offsetLocalDatetime(24);
+        }
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        syncCurrentDateRollover(false);
+        attachEvents();
+        reconcileTimerProgress(false);
+        renderAll();
+      });
+    })();
+  </script>
+</body>
+</html>
