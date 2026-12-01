@@ -323,7 +323,8 @@
                 <h1 class="font-serif text-2xl leading-none tracking-tight">Study Tracker</h1>
                 <span class="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded-md surface-control text-muted-warm">LOCAL</span>
               </div>
-              <p id="live-clock" class="font-mono text-[11px] text-muted-warm mt-1"></p>
+              <p id="live-date-badge" class="font-mono text-[11px] font-semibold mt-1" style="color: var(--accent)"></p>
+              <p id="live-clock" class="font-mono text-[11px] text-muted-warm mt-0.5"></p>
             </div>
           </div>
 
@@ -1977,11 +1978,9 @@
           const merged = {
             theme: parsed.theme === 'dark' ? 'dark' : 'light',
             activeView: ['timer', 'subjects', 'receipt', 'monthly', 'cloud'].includes(parsed.activeView) ? parsed.activeView : 'timer',
-            selectedDateKey: typeof parsed.selectedDateKey === 'string' && parsed.selectedDateKey ? parsed.selectedDateKey : getLocalDateKey(),
-            lastAutoDateKey: typeof parsed.lastAutoDateKey === 'string' && parsed.lastAutoDateKey ? parsed.lastAutoDateKey : getLocalDateKey(),
-            selectedMonthKey: typeof parsed.selectedMonthKey === 'string' && /^\d{4}-\d{2}$/.test(parsed.selectedMonthKey)
-              ? parsed.selectedMonthKey
-              : getLocalMonthKey(),
+            selectedDateKey: getLocalDateKey(),
+            lastAutoDateKey: getLocalDateKey(),
+            selectedMonthKey: getLocalMonthKey(),
             dailyGoalHours: typeof parsed.dailyGoalHours === 'number' && parsed.dailyGoalHours > 0 ? parsed.dailyGoalHours : fallback.dailyGoalHours,
             selectedSubjectId: parsed.selectedSubjectId || fallback.selectedSubjectId,
             subjects: Array.isArray(parsed.subjects) ? parsed.subjects : fallback.subjects,
@@ -1989,36 +1988,16 @@
             deadlines: Array.isArray(parsed.deadlines) ? parsed.deadlines : fallback.deadlines,
             timer: {
               ...fallback.timer,
-              ...(parsed.timer || {}),
+              ...(parsed.timer && typeof parsed.timer === 'object' ? parsed.timer : {}),
             },
           };
-
-          // Migrate legacy timer fields if needed
-          if (typeof merged.timer.accumulatedSeconds !== 'number') {
-            if (merged.timer.mode === 'countdown') {
-              const total = merged.timer.countdownTotalSeconds || 25 * 60;
-              const rem = typeof merged.timer.countdownRemainingSeconds === 'number' ? merged.timer.countdownRemainingSeconds : total;
-              merged.timer.accumulatedSeconds = Math.max(0, total - rem);
-            } else {
-              merged.timer.accumulatedSeconds = Math.max(0, merged.timer.elapsedSeconds || 0);
-            }
-          }
-          if (typeof merged.timer.targetSeconds !== 'number') {
-            merged.timer.targetSeconds = merged.timer.countdownTotalSeconds || 25 * 60;
-          }
-
-          if (merged.timer.isRunning && !merged.timer.timerStartTimestamp && merged.timer.lastTickTimestamp) {
-            merged.timer.timerStartTimestamp = merged.timer.lastTickTimestamp;
-          }
 
           merged.timer.timerRunning = Boolean(merged.timer.isRunning);
           merged.timer.elapsedSeconds = getComputedElapsedSeconds(merged.timer);
           merged.timer.countdownRemainingSeconds = getComputedRemainingSeconds(merged.timer);
-
           return merged;
-        } catch (err) {
-          console.error('Failed to load state from localStorage:', err);
-          return createDefaultState();
+        } catch (_) {
+          return fallback;
         }
       }
 
@@ -2026,19 +2005,31 @@
       let overlayFullscreenActive = false;
 
       /**
-       * Automatically rolls selectedDateKey (and selectedMonthKey if on the previous month)
-       * forward whenever the real-world calendar date changes, while letting manual
-       * date inspections persist during the same day.
+       * Persists state to localStorage and notifies the cloud bridge.
        */
-      function syncCurrentDateRollover(shouldRender = false) {
+      function saveState(notifyCloud = true, detail = { isTick: false }) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (_) {}
+        if (notifyCloud) {
+          window.dispatchEvent(new CustomEvent('studytracker:state-saved', { detail }));
+        }
+      }
+
+      /**
+       * Automatically syncs the active date and month to the real-world calendar date
+       * on every page load, cloud sync, tab focus, and midnight rollover.
+       */
+      function syncCurrentDateRollover(shouldRender = false, forceToday = false) {
         const todayKey = getLocalDateKey();
+        const todayMonthKey = getLocalMonthKey();
         const prevAutoKey = state.lastAutoDateKey;
-        if (prevAutoKey !== todayKey) {
-          const prevMonthKey = prevAutoKey ? prevAutoKey.slice(0, 7) : '';
+
+        if (forceToday || prevAutoKey !== todayKey) {
           state.selectedDateKey = todayKey;
           state.lastAutoDateKey = todayKey;
-          if (!state.selectedMonthKey || state.selectedMonthKey === prevMonthKey) {
-            state.selectedMonthKey = todayKey.slice(0, 7);
+          if (forceToday || !state.selectedMonthKey || (prevAutoKey && state.selectedMonthKey === prevAutoKey.slice(0, 7))) {
+            state.selectedMonthKey = todayMonthKey;
           }
           saveState(true, { isTick: false });
           if (shouldRender) {
@@ -2049,28 +2040,658 @@
         return false;
       }
 
-      /**
-       * Persists state to localStorage and notifies optional cloud sync bridge.
-       */
-      function saveState(updateBadge = true, options = {}) {
-        const isTick = Boolean(options && options.isTick);
-        try {
-          state.timer.timerRunning = Boolean(state.timer.isRunning);
-          state.timer.elapsedSeconds = getComputedElapsedSeconds(state.timer);
-          state.timer.countdownRemainingSeconds = getComputedRemainingSeconds(state.timer);
-          if (state.timer.isRunning) {
-            state.timer.lastTickTimestamp = Date.now();
-          }
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-          if (updateBadge) {
-            const txt = document.getElementById('save-status-text');
-            if (txt && !txt.textContent.includes('Cloud')) txt.textContent = 'Saved locally';
-          }
-          window.dispatchEvent(new CustomEvent('studytracker:state-saved', { detail: { isTick } }));
-        } catch (err) {
-          console.error('Error saving state to localStorage:', err);
-          showToast('Unable to save locally.', 'error');
+      function getSubjectById(id) {
+        return state.subjects.find((s) => s.id === id) || { id: '', name: 'General Study', color: '#9C5A3C' };
+      }
+
+      function ensureValidSelectedSubject() {
+        if (!state.subjects.length) {
+          state.selectedSubjectId = '';
+          return;
         }
+        if (!state.subjects.some((s) => s.id === state.selectedSubjectId)) {
+          state.selectedSubjectId = state.subjects[0].id;
+        }
+      }
+
+      function getSessionsForDate(dateKey = state.selectedDateKey) {
+        return state.sessions.filter((sess) => sess.dateKey === dateKey);
+      }
+
+      function getTotalSecondsForDate(dateKey = state.selectedDateKey) {
+        return getSessionsForDate(dateKey).reduce((sum, sess) => sum + (Number(sess.seconds) || 0), 0);
+      }
+
+      function applyTheme() {
+        const isDark = state.theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+
+        const lightBtn = document.getElementById('theme-light-btn');
+        const darkBtn = document.getElementById('theme-dark-btn');
+        if (lightBtn) {
+          lightBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            !isDark ? 'accent-btn' : 'text-muted-warm'
+          }`;
+        }
+        if (darkBtn) {
+          darkBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            isDark ? 'accent-btn' : 'text-muted-warm'
+          }`;
+        }
+      }
+
+      function openMobileSidebar() {
+        document.getElementById('app-sidebar')?.classList.remove('-translate-x-full');
+        document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
+      }
+
+      function closeMobileSidebar() {
+        document.getElementById('app-sidebar')?.classList.add('-translate-x-full');
+        document.getElementById('sidebar-backdrop')?.classList.add('hidden');
+      }
+
+      function setActiveView(viewName) {
+        state.activeView = viewName;
+        saveState(false);
+
+        const titles = {
+          timer: 'Focus Timer',
+          subjects: 'Subjects & Deadlines',
+          receipt: 'Daily Receipt',
+          monthly: 'Monthly Hours',
+          cloud: 'Cloud Sync',
+        };
+        const headingEl = document.getElementById('view-heading');
+        if (headingEl) headingEl.textContent = titles[viewName] || 'Study Tracker';
+
+        document.querySelectorAll('.view-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.id !== `view-${viewName}`);
+        });
+
+        document.querySelectorAll('.nav-item').forEach((btn) => {
+          const isActive = btn.getAttribute('data-nav') === viewName;
+          btn.className = `nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer ${
+            isActive ? 'accent-btn shadow-xs' : 'hover:opacity-85 text-current'
+          }`;
+        });
+
+        closeMobileSidebar();
+      }
+
+      function startOrPauseTimer() {
+        const t = state.timer;
+        if (t.isRunning) {
+          const computed = getComputedElapsedSeconds(t);
+          t.accumulatedSeconds = computed;
+          t.elapsedSeconds = computed;
+          t.isRunning = false;
+          t.timerRunning = false;
+          t.timerStartTimestamp = null;
+          t.lastTickTimestamp = Date.now();
+          saveState(true, { isTick: false });
+          renderNavigation();
+          renderTimerUI();
+        } else {
+          if (t.mode === 'countdown' && getComputedRemainingSeconds(t) <= 0) {
+            t.accumulatedSeconds = 0;
+            t.elapsedSeconds = 0;
+          }
+          t.isRunning = true;
+          t.timerRunning = true;
+          t.timerStartTimestamp = Date.now();
+          t.lastTickTimestamp = Date.now();
+          saveState(true, { isTick: false });
+          renderNavigation();
+          renderTimerUI();
+        }
+      }
+
+      function resetTimer() {
+        const t = state.timer;
+        const target = Math.max(60, Number(t.targetSeconds || t.countdownTotalSeconds || 25 * 60));
+        t.isRunning = false;
+        t.timerRunning = false;
+        t.timerStartTimestamp = null;
+        t.accumulatedSeconds = 0;
+        t.elapsedSeconds = 0;
+        t.targetSeconds = target;
+        t.countdownTotalSeconds = target;
+        t.countdownRemainingSeconds = target;
+        saveState(true, { isTick: false });
+        renderNavigation();
+        renderTimerUI();
+      }
+
+      function recordTimerSession(secondsToLog, customNote = '') {
+        const cleanSeconds = Math.max(0, Math.floor(Number(secondsToLog) || 0));
+        if (cleanSeconds <= 0) return false;
+        ensureValidSelectedSubject();
+        const noteText = (customNote || state.timer.note || '').trim() || 'Focus session';
+        state.sessions.push({
+          id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          subjectId: state.selectedSubjectId || '',
+          seconds: cleanSeconds,
+          note: noteText,
+          dateKey: state.selectedDateKey || getLocalDateKey(),
+          timestamp: Date.now(),
+        });
+        state.timer.note = '';
+        const noteEl = document.getElementById('timer-session-note');
+        if (noteEl) noteEl.value = '';
+        return true;
+      }
+
+      function logCurrentTimerSession() {
+        const elapsed = getComputedElapsedSeconds(state.timer);
+        if (elapsed <= 0) {
+          showToast('Start the timer before logging a session.', 'error');
+          return;
+        }
+        const subjName = getSubjectById(state.selectedSubjectId).name;
+        recordTimerSession(elapsed);
+        resetTimer();
+        renderAll();
+        showToast(`Logged ${formatDurationShort(elapsed)} to ${subjName}.`);
+      }
+
+      function reconcileTimerProgress(isTick = false) {
+        const t = state.timer;
+        const elapsed = getComputedElapsedSeconds(t);
+        t.elapsedSeconds = elapsed;
+
+        if (t.mode === 'countdown') {
+          const target = Math.max(1, Number(t.targetSeconds || t.countdownTotalSeconds || 25 * 60));
+          const remaining = Math.max(0, target - elapsed);
+          t.countdownRemainingSeconds = remaining;
+
+          if (t.isRunning && remaining <= 0) {
+            t.isRunning = false;
+            t.timerRunning = false;
+            t.timerStartTimestamp = null;
+            t.accumulatedSeconds = 0;
+            t.elapsedSeconds = 0;
+            t.countdownRemainingSeconds = target;
+            recordTimerSession(target, t.note || 'Completed countdown');
+            saveState(true, { isTick: false });
+            renderAll();
+            showToast('Countdown completed and logged to your receipt!');
+            return;
+          }
+        }
+
+        renderTimerUI();
+        if (isTick && t.isRunning) {
+          saveState(true, { isTick: true });
+        }
+      }
+
+      function tickTimer() {
+        if (!state.timer.isRunning) return;
+        reconcileTimerProgress(true);
+      }
+
+      function syncFullscreenButtonUI() {
+        const card = document.getElementById('timer-card');
+        const isNativeFs = document.fullscreenElement === card;
+        const isActive = isNativeFs || overlayFullscreenActive;
+        if (card) {
+          card.classList.toggle('fs-overlay-active', overlayFullscreenActive && !isNativeFs);
+        }
+        document.getElementById('fs-icon-enter')?.classList.toggle('hidden', isActive);
+        document.getElementById('fs-icon-exit')?.classList.toggle('hidden', !isActive);
+        const label = document.getElementById('fs-btn-label');
+        if (label) label.textContent = isActive ? 'Exit Fullscreen' : 'Fullscreen';
+      }
+
+      async function toggleTimerFullscreen() {
+        const card = document.getElementById('timer-card');
+        if (!card) return;
+        if (document.fullscreenElement === card) {
+          try {
+            await document.exitFullscreen();
+          } catch (_) {}
+          overlayFullscreenActive = false;
+          syncFullscreenButtonUI();
+          return;
+        }
+        if (overlayFullscreenActive) {
+          overlayFullscreenActive = false;
+          syncFullscreenButtonUI();
+          return;
+        }
+        try {
+          if (card.requestFullscreen) {
+            await card.requestFullscreen();
+            syncFullscreenButtonUI();
+            return;
+          }
+        } catch (_) {}
+        overlayFullscreenActive = true;
+        syncFullscreenButtonUI();
+      }
+
+      function renderTimerUI() {
+        const t = state.timer;
+        const isStopwatch = t.mode !== 'countdown';
+
+        const swBtn = document.getElementById('mode-stopwatch');
+        const cdBtn = document.getElementById('mode-countdown');
+        if (swBtn) {
+          swBtn.className = `px-4 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            isStopwatch ? 'accent-btn' : 'text-muted-warm'
+          }`;
+        }
+        if (cdBtn) {
+          cdBtn.className = `px-4 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            !isStopwatch ? 'accent-btn' : 'text-muted-warm'
+          }`;
+        }
+
+        const presetRow = document.getElementById('countdown-preset-row');
+        if (presetRow) {
+          presetRow.classList.toggle('hidden', isStopwatch);
+          presetRow.classList.toggle('flex', !isStopwatch);
+        }
+
+        const subj = getSubjectById(state.selectedSubjectId);
+        const swatch = document.getElementById('timer-subject-swatch');
+        if (swatch) swatch.style.backgroundColor = subj.color || 'var(--accent)';
+
+        const clockEl = document.getElementById('timer-clock');
+        if (clockEl) {
+          const displaySec = isStopwatch ? getComputedElapsedSeconds(t) : getComputedRemainingSeconds(t);
+          clockEl.textContent = formatHMS(displaySec);
+        }
+
+        const noteEl = document.getElementById('timer-session-note');
+        if (noteEl && document.activeElement !== noteEl) {
+          noteEl.value = t.note || '';
+        }
+
+        const startBtn = document.getElementById('btn-timer-start-pause');
+        if (startBtn) {
+          startBtn.textContent = t.isRunning ? 'Pause Session' : getComputedElapsedSeconds(t) > 0 ? 'Resume Session' : 'Start Session';
+        }
+      }
+
+      function renderNavigation() {
+        const liveBadge = document.getElementById('nav-timer-badge');
+        if (liveBadge) liveBadge.classList.toggle('hidden', !state.timer.isRunning);
+
+        const openDeadlines = state.deadlines.filter((d) => !d.completed).length;
+        const dlBadge = document.getElementById('nav-deadlines-count');
+        if (dlBadge) dlBadge.textContent = String(openDeadlines);
+
+        const daySessions = getSessionsForDate(state.selectedDateKey).length;
+        const sessBadge = document.getElementById('nav-sessions-count');
+        if (sessBadge) sessBadge.textContent = String(daySessions);
+
+        const monthPrefix = state.selectedMonthKey || getLocalMonthKey();
+        const monthSecs = state.sessions
+          .filter((s) => (s.dateKey || '').startsWith(monthPrefix))
+          .reduce((acc, s) => acc + (Number(s.seconds) || 0), 0);
+        const monthBadge = document.getElementById('nav-monthly-badge');
+        if (monthBadge) monthBadge.textContent = `${(monthSecs / 3600).toFixed(1)}h`;
+      }
+
+      function renderSidebarSummary() {
+        const totalSec = getTotalSecondsForDate(state.selectedDateKey);
+        const goalSec = Math.max(1, (Number(state.dailyGoalHours) || 3) * 3600);
+        const pct = Math.min(100, Math.round((totalSec / goalSec) * 100));
+
+        const dayTotalEl = document.getElementById('sidebar-day-total');
+        if (dayTotalEl) dayTotalEl.textContent = formatHM(totalSec);
+
+        const goalSubEl = document.getElementById('sidebar-goal-sub');
+        if (goalSubEl) goalSubEl.textContent = `${pct}% of ${state.dailyGoalHours}h daily goal`;
+
+        const headerGoalEl = document.getElementById('header-goal-label');
+        if (headerGoalEl) headerGoalEl.textContent = `${Number(state.dailyGoalHours).toFixed(1)}h`;
+
+        const datePicker = document.getElementById('sidebar-date-picker');
+        if (datePicker) datePicker.value = state.selectedDateKey;
+
+        const isToday = state.selectedDateKey === getLocalDateKey();
+        const goalDateLabel = document.getElementById('timer-goal-date-label');
+        if (goalDateLabel) goalDateLabel.textContent = isToday ? 'Today' : state.selectedDateKey;
+
+        const goalSummary = document.getElementById('timer-goal-summary');
+        if (goalSummary) {
+          goalSummary.textContent = `${formatHM(totalSec)} of ${Number(state.dailyGoalHours).toFixed(1)}h (${pct}%)`;
+        }
+
+        const goalBar = document.getElementById('timer-goal-bar');
+        if (goalBar) goalBar.style.width = `${pct}%`;
+      }
+
+      function renderSubjectSelects() {
+        ensureValidSelectedSubject();
+        const optionsHtml = state.subjects.length
+          ? state.subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')
+          : '<option value="">No subjects yet</option>';
+
+        const timerSel = document.getElementById('timer-subject-select');
+        if (timerSel) {
+          timerSel.innerHTML = optionsHtml;
+          timerSel.value = state.selectedSubjectId;
+        }
+
+        const dlSel = document.getElementById('deadline-subject');
+        if (dlSel) {
+          const prev = dlSel.value;
+          dlSel.innerHTML = optionsHtml;
+          if (prev && state.subjects.some((s) => s.id === prev)) {
+            dlSel.value = prev;
+          } else {
+            dlSel.value = state.selectedSubjectId;
+          }
+        }
+
+        const filterSel = document.getElementById('deadline-filter-subject');
+        if (filterSel) {
+          const prevFilter = filterSel.value || 'ALL';
+          filterSel.innerHTML =
+            '<option value="ALL">All Subjects</option>' +
+            state.subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+          filterSel.value = prevFilter === 'ALL' || state.subjects.some((s) => s.id === prevFilter) ? prevFilter : 'ALL';
+        }
+      }
+
+      function renderSubjects() {
+        const listEl = document.getElementById('subjects-list');
+        if (!listEl) return;
+
+        if (!state.subjects.length) {
+          listEl.innerHTML = '<p class="text-xs text-muted-warm py-4 text-center">No subjects added yet. Create one above to begin tracking.</p>';
+          return;
+        }
+
+        const daySessions = getSessionsForDate(state.selectedDateKey);
+        listEl.innerHTML = state.subjects
+          .map((subj) => {
+            const daySec = daySessions.filter((s) => s.subjectId === subj.id).reduce((sum, s) => sum + (Number(s.seconds) || 0), 0);
+            const allSec = state.sessions.filter((s) => s.subjectId === subj.id).reduce((sum, s) => sum + (Number(s.seconds) || 0), 0);
+            const isSelected = subj.id === state.selectedSubjectId;
+            return `
+              <div class="p-4 rounded-2xl surface-soft border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 border" style="background-color: ${escapeHtml(subj.color)}"></span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <p class="font-semibold text-sm truncate">${escapeHtml(subj.name)}</p>
+                      ${isSelected ? '<span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full accent-btn">Active</span>' : ''}
+                    </div>
+                    <p class="font-mono text-xs text-muted-warm mt-0.5">Selected day: ${formatHM(daySec)} &bull; All-time: ${formatHM(allSec)}</p>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button type="button" data-action="select-subject" data-id="${escapeHtml(subj.id)}" class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold cursor-pointer">Focus</button>
+                  <button type="button" data-action="quick-log" data-minutes="15" data-id="${escapeHtml(subj.id)}" class="px-2.5 py-1.5 rounded-xl surface-control border text-xs font-mono font-semibold cursor-pointer">+15m</button>
+                  <button type="button" data-action="quick-log" data-minutes="30" data-id="${escapeHtml(subj.id)}" class="px-2.5 py-1.5 rounded-xl surface-control border text-xs font-mono font-semibold cursor-pointer">+30m</button>
+                  <button type="button" data-action="edit-subject" data-id="${escapeHtml(subj.id)}" class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold cursor-pointer">Edit</button>
+                  <button type="button" data-action="delete-subject" data-id="${escapeHtml(subj.id)}" class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold text-muted-warm cursor-pointer">Delete</button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function renderDeadlines() {
+        const listEl = document.getElementById('deadlines-list');
+        if (!listEl) return;
+
+        const filterVal = document.getElementById('deadline-filter-subject')?.value || 'ALL';
+        const filtered = state.deadlines
+          .filter((d) => filterVal === 'ALL' || d.subjectId === filterVal)
+          .slice()
+          .sort((a, b) => Number(a.completed) - Number(b.completed) || String(a.dueAt).localeCompare(String(b.dueAt)));
+
+        if (!filtered.length) {
+          listEl.innerHTML = '<p class="text-xs text-muted-warm py-4 text-center">No deadlines matching this filter.</p>';
+          return;
+        }
+
+        const nowMs = Date.now();
+        listEl.innerHTML = filtered
+          .map((dl) => {
+            const subj = getSubjectById(dl.subjectId);
+            const dueMs = new Date(dl.dueAt).getTime();
+            const isOverdue = !dl.completed && !isNaN(dueMs) && dueMs < nowMs;
+            const formattedDue = isNaN(dueMs)
+              ? escapeHtml(dl.dueAt)
+              : new Date(dueMs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+            return `
+              <div class="p-3.5 rounded-2xl surface-soft border flex items-center justify-between gap-3 ${dl.completed ? 'opacity-60' : ''}">
+                <label class="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
+                  <input type="checkbox" data-action="toggle-deadline" data-id="${escapeHtml(dl.id)}" ${dl.completed ? 'checked' : ''} class="w-4 h-4 rounded cursor-pointer" />
+                  <div class="min-w-0">
+                    <p class="text-sm font-semibold truncate ${dl.completed ? 'line-through' : ''}">${escapeHtml(dl.title)}</p>
+                    <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted-warm mt-0.5">
+                      <span class="inline-flex items-center gap-1">
+                        <span class="w-2 h-2 rounded-full" style="background-color: ${escapeHtml(subj.color)}"></span>
+                        ${escapeHtml(subj.name)}
+                      </span>
+                      <span>&bull; Due ${formattedDue}</span>
+                      ${isOverdue ? '<span class="px-1.5 py-0.2 rounded accent-btn text-[10px] font-bold">OVERDUE</span>' : ''}
+                    </div>
+                  </div>
+                </label>
+                <button type="button" data-action="delete-deadline" data-id="${escapeHtml(dl.id)}" class="px-2.5 py-1 rounded-xl surface-card border text-xs font-semibold text-muted-warm shrink-0 cursor-pointer">
+                  Remove
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function renderReceipt() {
+        const dateKey = state.selectedDateKey || getLocalDateKey();
+        const dateLine = document.getElementById('receipt-date-line');
+        if (dateLine) {
+          const parsed = new Date(`${dateKey}T12:00:00`);
+          dateLine.textContent = isNaN(parsed.getTime())
+            ? dateKey
+            : parsed.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+        }
+
+        const sessions = getSessionsForDate(dateKey);
+        const sessListEl = document.getElementById('receipt-sessions-list');
+        if (sessListEl) {
+          sessListEl.innerHTML = sessions.length
+            ? sessions
+                .map((s) => {
+                  const subj = getSubjectById(s.subjectId);
+                  return `
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="font-bold truncate">${escapeHtml(subj.name)}</p>
+                        <p class="text-[11px] text-muted-warm truncate">${escapeHtml(s.note || 'Study session')}</p>
+                      </div>
+                      <span class="font-bold shrink-0">${formatDurationShort(s.seconds)}</span>
+                    </div>
+                  `;
+                })
+                .join('')
+            : '<p class="text-[11px] text-muted-warm">No sessions logged for this date.</p>';
+        }
+
+        const breakdownEl = document.getElementById('receipt-subject-breakdown');
+        if (breakdownEl) {
+          const totalsMap = new Map();
+          sessions.forEach((s) => {
+            const key = s.subjectId || 'general';
+            totalsMap.set(key, (totalsMap.get(key) || 0) + (Number(s.seconds) || 0));
+          });
+          breakdownEl.innerHTML = totalsMap.size
+            ? Array.from(totalsMap.entries())
+                .map(([subjId, secs]) => {
+                  const subj = getSubjectById(subjId);
+                  return `
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="truncate">${escapeHtml(subj.name)}</span>
+                      <span class="font-semibold">${formatDurationShort(secs)}</span>
+                    </div>
+                  `;
+                })
+                .join('')
+            : '<p class="text-[11px] text-muted-warm">—</p>';
+        }
+
+        const dlTodayEl = document.getElementById('receipt-deadlines-today');
+        if (dlTodayEl) {
+          const dueOnDate = state.deadlines.filter((d) => String(d.dueAt || '').startsWith(dateKey));
+          dlTodayEl.innerHTML = dueOnDate.length
+            ? dueOnDate
+                .map((d) => `<div class="flex items-center justify-between text-xs"><span class="truncate">${d.completed ? '[x]' : '[ ]'} ${escapeHtml(d.title)}</span></div>`)
+                .join('')
+            : '<p class="text-[11px] text-muted-warm">No deadlines due on this date.</p>';
+        }
+
+        const totalSec = getTotalSecondsForDate(dateKey);
+        const goalSec = Math.max(1, (Number(state.dailyGoalHours) || 3) * 3600);
+        const pct = Math.round((totalSec / goalSec) * 100);
+
+        const grandEl = document.getElementById('receipt-grand-total');
+        if (grandEl) grandEl.textContent = formatHMS(totalSec);
+
+        const goalStatusEl = document.getElementById('receipt-goal-status');
+        if (goalStatusEl) goalStatusEl.textContent = `${pct}% of ${state.dailyGoalHours}h`;
+      }
+
+      function formatReceiptAsPlainText() {
+        const dateKey = state.selectedDateKey || getLocalDateKey();
+        const sessions = getSessionsForDate(dateKey);
+        const totalSec = getTotalSecondsForDate(dateKey);
+        const lines = [
+          '★ STUDY RECEIPT ★',
+          `Date: ${dateKey}`,
+          '--------------------------------',
+          ...(sessions.length
+            ? sessions.map((s) => `${getSubjectById(s.subjectId).name} (${s.note || 'Session'}): ${formatDurationShort(s.seconds)}`)
+            : ['No sessions logged']),
+          '--------------------------------',
+          `TOTAL STUDIED: ${formatHMS(totalSec)}`,
+        ];
+        return lines.join('\n');
+      }
+
+      function renderMonthlyView() {
+        const monthKey = state.selectedMonthKey || getLocalMonthKey();
+        const [yearNum, monthNum] = monthKey.split('-').map(Number);
+        const monthDate = new Date(yearNum, (monthNum || 1) - 1, 1);
+
+        const headingEl = document.getElementById('monthly-heading-title');
+        if (headingEl) {
+          headingEl.textContent = monthDate.toLocaleDateString([], { month: 'long', year: 'numeric' });
+        }
+
+        const pickerEl = document.getElementById('monthly-picker');
+        if (pickerEl) pickerEl.value = monthKey;
+
+        const monthSessions = state.sessions.filter((s) => (s.dateKey || '').startsWith(monthKey));
+        const totalSec = monthSessions.reduce((sum, s) => sum + (Number(s.seconds) || 0), 0);
+
+        const dayMap = new Map();
+        monthSessions.forEach((s) => {
+          dayMap.set(s.dateKey, (dayMap.get(s.dateKey) || 0) + (Number(s.seconds) || 0));
+        });
+
+        const activeDays = dayMap.size;
+        const avgSec = activeDays > 0 ? totalSec / activeDays : 0;
+
+        let bestDayLabel = '—';
+        if (activeDays > 0) {
+          const [bestKey, bestSec] = Array.from(dayMap.entries()).sort((a, b) => b[1] - a[1])[0];
+          bestDayLabel = `${bestKey} (${(bestSec / 3600).toFixed(2)}h)`;
+        }
+
+        document.getElementById('monthly-total-hours').textContent = `${(totalSec / 3600).toFixed(2)} hrs`;
+        document.getElementById('monthly-total-hm').textContent = formatHM(totalSec);
+        document.getElementById('monthly-active-days').textContent = `${activeDays} ${activeDays === 1 ? 'day' : 'days'}`;
+        document.getElementById('monthly-sessions-total').textContent = `${monthSessions.length} sessions logged`;
+        document.getElementById('monthly-daily-avg').textContent = `${(avgSec / 3600).toFixed(2)} hrs`;
+        document.getElementById('monthly-best-day').textContent = `Best day: ${bestDayLabel}`;
+
+        const subjListEl = document.getElementById('monthly-subjects-list');
+        if (subjListEl) {
+          const subjMap = new Map();
+          monthSessions.forEach((s) => {
+            const key = s.subjectId || 'general';
+            subjMap.set(key, (subjMap.get(key) || 0) + (Number(s.seconds) || 0));
+          });
+
+          if (!subjMap.size) {
+            subjListEl.innerHTML = '<p class="text-xs text-muted-warm">No study hours recorded for this month yet.</p>';
+          } else {
+            subjListEl.innerHTML = Array.from(subjMap.entries())
+              .sort((a, b) => b[1] - a[1])
+              .map(([subjId, secs]) => {
+                const subj = getSubjectById(subjId);
+                const pct = totalSec > 0 ? Math.round((secs / totalSec) * 100) : 0;
+                return `
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between text-xs font-semibold">
+                      <span class="inline-flex items-center gap-2 truncate">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${escapeHtml(subj.color)}"></span>
+                        ${escapeHtml(subj.name)}
+                      </span>
+                      <span class="font-mono">${(secs / 3600).toFixed(2)}h (${pct}%)</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full surface-control overflow-hidden">
+                      <div class="h-full rounded-full" style="width: ${pct}%; background-color: ${escapeHtml(subj.color)}"></div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('');
+          }
+        }
+
+        const daysListEl = document.getElementById('monthly-days-list');
+        if (daysListEl) {
+          if (!dayMap.size) {
+            daysListEl.innerHTML = '<p class="text-xs text-muted-warm">No active days in this month.</p>';
+          } else {
+            const maxDaySec = Math.max(...Array.from(dayMap.values()), 1);
+            daysListEl.innerHTML = Array.from(dayMap.entries())
+              .sort((a, b) => b[0].localeCompare(a[0]))
+              .map(([dateKey, secs]) => {
+                const pct = Math.round((secs / maxDaySec) * 100);
+                return `
+                  <button
+                    type="button"
+                    data-action="open-day-receipt"
+                    data-date="${escapeHtml(dateKey)}"
+                    class="w-full text-left p-2.5 rounded-xl surface-card border hover:opacity-90 transition flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <span class="font-mono text-xs font-semibold shrink-0">${escapeHtml(dateKey)}</span>
+                    <div class="flex-1 h-2 rounded-full surface-control overflow-hidden">
+                      <div class="h-full rounded-full" style="width: ${pct}%; background-color: var(--accent)"></div>
+                    </div>
+                    <span class="font-mono text-xs font-bold shrink-0">${(secs / 3600).toFixed(2)}h</span>
+                  </button>
+                `;
+              })
+              .join('');
+          }
+        }
+      }
+
+      function renderAll() {
+        applyTheme();
+        ensureValidSelectedSubject();
+        setActiveView(state.activeView || 'timer');
+        renderSubjectSelects();
+        renderTimerUI();
+        renderNavigation();
+        renderSidebarSummary();
+        renderSubjects();
+        renderDeadlines();
+        renderReceipt();
+        renderMonthlyView();
       }
 
       window.StudyTrackerBridge = {
@@ -2084,9 +2705,13 @@
           mergedTimer.timerRunning = Boolean(mergedTimer.isRunning);
           mergedTimer.elapsedSeconds = getComputedElapsedSeconds(mergedTimer);
           mergedTimer.countdownRemainingSeconds = getComputedRemainingSeconds(mergedTimer);
+          const todayKey = getLocalDateKey();
           state = {
             ...state,
             ...remoteState,
+            selectedDateKey: todayKey,
+            lastAutoDateKey: todayKey,
+            selectedMonthKey: getLocalMonthKey(),
             timer: mergedTimer,
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -2101,912 +2726,27 @@
         toast: showToast,
       };
 
-      /**
-       * Applies Latte (light) or Espresso (dark) theme class and active button styling.
-       */
-      function applyTheme() {
-        const root = document.documentElement;
-        const lightBtn = document.getElementById('theme-light-btn');
-        const darkBtn = document.getElementById('theme-dark-btn');
-
-        if (state.theme === 'dark') {
-          root.classList.add('dark');
-        } else {
-          root.classList.remove('dark');
-        }
-
-        if (lightBtn && darkBtn) {
-          lightBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-            state.theme === 'light' ? 'accent-btn shadow-xs' : 'text-muted-warm'
-          }`;
-          darkBtn.className = `px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-            state.theme === 'dark' ? 'accent-btn shadow-xs' : 'text-muted-warm'
-          }`;
-        }
-      }
-
-      /**
-       * Finds a subject by ID or returns a neutral fallback object.
-       */
-      function getSubjectById(id) {
-        return state.subjects.find((s) => s.id === id) || { id: '', name: 'General Study', color: '#9C5A3C' };
-      }
-
-      /**
-       * Ensures selectedSubjectId points to an existing subject when subjects exist.
-       */
-      function ensureValidSelectedSubject() {
-        if (state.subjects.length === 0) {
-          state.selectedSubjectId = '';
-          return;
-        }
-        if (!state.subjects.some((s) => s.id === state.selectedSubjectId)) {
-          state.selectedSubjectId = state.subjects[0].id;
-        }
-      }
-
-      function setActiveView(viewName) {
-        state.activeView = viewName;
-        saveState(true);
-        renderNavigation();
-        closeMobileSidebar();
-      }
-
-      function closeMobileSidebar() {
-        const sb = document.getElementById('app-sidebar');
-        const bd = document.getElementById('sidebar-backdrop');
-        if (sb) sb.classList.add('-translate-x-full');
-        if (bd) bd.classList.add('hidden');
-      }
-
-      function openMobileSidebar() {
-        const sb = document.getElementById('app-sidebar');
-        const bd = document.getElementById('sidebar-backdrop');
-        if (sb) sb.classList.remove('-translate-x-full');
-        if (bd) bd.classList.remove('hidden');
-      }
-
-      function renderNavigation() {
-        const titles = {
-          timer: 'Focus Timer',
-          subjects: 'Subjects & Deadlines',
-          receipt: 'Daily Receipt',
-          monthly: 'Monthly Hours',
-          cloud: 'Cloud Sync',
-        };
-
-        document.getElementById('view-heading').textContent = titles[state.activeView] || 'Focus Timer';
-
-        document.querySelectorAll('.view-panel').forEach((panel) => {
-          panel.classList.toggle('hidden', panel.id !== `view-${state.activeView}`);
-        });
-
-        document.querySelectorAll('.nav-item').forEach((btn) => {
-          const isCurrent = btn.getAttribute('data-nav') === state.activeView;
-          btn.className = `nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer ${
-            isCurrent ? 'accent-btn shadow-xs' : 'text-muted-warm hover:opacity-90 surface-soft/50'
-          }`;
-        });
-
-        const liveBadge = document.getElementById('nav-timer-badge');
-        if (liveBadge) liveBadge.classList.toggle('hidden', !state.timer.isRunning);
-
-        const openDeadlines = state.deadlines.filter((d) => !d.completed).length;
-        const dlBadge = document.getElementById('nav-deadlines-count');
-        if (dlBadge) dlBadge.textContent = String(openDeadlines);
-
-        const daySessions = state.sessions.filter((s) => s.dateKey === state.selectedDateKey).length;
-        const sessBadge = document.getElementById('nav-sessions-count');
-        if (sessBadge) sessBadge.textContent = String(daySessions);
-
-        const activeMonthKey = state.selectedMonthKey || getLocalMonthKey();
-        const monthSeconds = state.sessions
-          .filter((s) => typeof s.dateKey === 'string' && s.dateKey.startsWith(activeMonthKey))
-          .reduce((acc, s) => acc + (s.seconds || 0), 0);
-        const monthlyBadge = document.getElementById('nav-monthly-badge');
-        if (monthlyBadge) {
-          monthlyBadge.textContent = `${(monthSeconds / 3600).toFixed(1)}h`;
-        }
-      }
-
-      function renderSidebarSummary() {
-        const datePicker = document.getElementById('sidebar-date-picker');
-        if (datePicker && document.activeElement !== datePicker) {
-          datePicker.value = state.selectedDateKey;
-        }
-
-        const daySeconds = state.sessions
-          .filter((s) => s.dateKey === state.selectedDateKey)
-          .reduce((acc, s) => acc + (s.seconds || 0), 0);
-
-        const goalSeconds = state.dailyGoalHours * 3600;
-        const pct = goalSeconds > 0 ? Math.min(100, Math.round((daySeconds / goalSeconds) * 100)) : 0;
-
-        document.getElementById('sidebar-day-total').textContent = formatHM(daySeconds);
-        document.getElementById('sidebar-goal-sub').textContent = `${pct}% of ${state.dailyGoalHours}h daily goal`;
-        document.getElementById('header-goal-label').textContent = `${state.dailyGoalHours}h`;
-
-        const isToday = state.selectedDateKey === getLocalDateKey();
-        document.getElementById('timer-goal-date-label').textContent = isToday ? 'Today' : state.selectedDateKey;
-        document.getElementById('timer-goal-summary').textContent = `${formatHM(daySeconds)} of ${state.dailyGoalHours}h (${pct}%)`;
-        document.getElementById('timer-goal-bar').style.width = `${pct}%`;
-      }
-
-      function renderTimerUI() {
-        const t = state.timer;
-        const btnStopwatch = document.getElementById('mode-stopwatch');
-        const btnCountdown = document.getElementById('mode-countdown');
-        const countdownRow = document.getElementById('countdown-preset-row');
-        const clockEl = document.getElementById('timer-clock');
-        const startPauseBtn = document.getElementById('btn-timer-start-pause');
-        const noteInput = document.getElementById('timer-session-note');
-
-        const liveElapsed = getComputedElapsedSeconds(t);
-        const liveRemaining = getComputedRemainingSeconds(t);
-        const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
-
-        if (noteInput && document.activeElement !== noteInput) {
-          noteInput.value = t.note || '';
-        }
-
-        if (t.mode === 'stopwatch') {
-          btnStopwatch.className = 'px-4 py-1.5 rounded-xl text-xs font-bold transition accent-btn cursor-pointer';
-          btnCountdown.className = 'px-4 py-1.5 rounded-xl text-xs font-semibold transition text-muted-warm cursor-pointer';
-          countdownRow.classList.add('hidden');
-          countdownRow.classList.remove('flex');
-          clockEl.textContent = formatHMS(liveElapsed);
-          document.title = t.isRunning ? `${formatHMS(liveElapsed)} • Study Tracker` : 'Study Tracker';
-        } else {
-          btnCountdown.className = 'px-4 py-1.5 rounded-xl text-xs font-bold transition accent-btn cursor-pointer';
-          btnStopwatch.className = 'px-4 py-1.5 rounded-xl text-xs font-semibold transition text-muted-warm cursor-pointer';
-          countdownRow.classList.remove('hidden');
-          countdownRow.classList.add('flex');
-          clockEl.textContent = formatHMS(liveRemaining);
-          document.title = t.isRunning ? `${formatHMS(liveRemaining)} • Study Tracker` : 'Study Tracker';
-          const customMinsInput = document.getElementById('countdown-custom-mins');
-          if (customMinsInput && document.activeElement !== customMinsInput) {
-            customMinsInput.value = Math.max(1, Math.round(targetSec / 60));
-          }
-        }
-
-        if (t.isRunning) {
-          startPauseBtn.textContent = 'Pause';
-        } else {
-          startPauseBtn.textContent =
-            (t.mode === 'stopwatch' && liveElapsed > 0) ||
-            (t.mode === 'countdown' && liveRemaining < targetSec)
-              ? 'Resume'
-              : 'Start Session';
-        }
-
-        const activeSubj = getSubjectById(state.selectedSubjectId);
-        const swatch = document.getElementById('timer-subject-swatch');
-        if (swatch) swatch.style.backgroundColor = activeSubj.color;
-      }
-
-      function renderSubjectSelects() {
-        const timerSelect = document.getElementById('timer-subject-select');
-        const deadlineSelect = document.getElementById('deadline-subject');
-        const filterSelect = document.getElementById('deadline-filter-subject');
-        const currentFilterVal = filterSelect.value || 'ALL';
-
-        if (state.subjects.length === 0) {
-          timerSelect.innerHTML = '<option value="">Add a subject first</option>';
-          deadlineSelect.innerHTML = '<option value="">Add a subject first</option>';
-          filterSelect.innerHTML = '<option value="ALL">All Subjects</option>';
-          return;
-        }
-
-        timerSelect.innerHTML = state.subjects
-          .map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === state.selectedSubjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
-          .join('');
-
-        deadlineSelect.innerHTML = state.subjects
-          .map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === state.selectedSubjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
-          .join('');
-
-        filterSelect.innerHTML =
-          '<option value="ALL">All Subjects</option>' +
-          state.subjects
-            .map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === currentFilterVal ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
-            .join('');
-      }
-
-      function renderSubjects() {
-        const listEl = document.getElementById('subjects-list');
-        if (state.subjects.length === 0) {
-          listEl.innerHTML = `
-            <div class="text-center py-8 px-4 rounded-2xl surface-soft border border-dashed text-muted-warm text-sm">
-              No subjects yet.
-            </div>
-          `;
-          return;
-        }
-
-        const dateKey = state.selectedDateKey;
-        listEl.innerHTML = state.subjects
-          .map((subj) => {
-            const totalSec = state.sessions
-              .filter((sess) => sess.subjectId === subj.id)
-              .reduce((acc, sess) => acc + (sess.seconds || 0), 0);
-            const daySec = state.sessions
-              .filter((sess) => sess.subjectId === subj.id && sess.dateKey === dateKey)
-              .reduce((acc, sess) => acc + (sess.seconds || 0), 0);
-            const isSelected = subj.id === state.selectedSubjectId;
-
-            return `
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border surface-soft">
-                <div class="flex items-center gap-3 min-w-0">
-                  <span class="w-4 h-4 rounded-full shrink-0" style="background-color: ${escapeHtml(subj.color)}"></span>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                      <h4 class="font-semibold text-sm truncate">${escapeHtml(subj.name)}</h4>
-                      ${isSelected ? '<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full surface-control">Selected</span>' : ''}
-                    </div>
-                    <p class="text-xs text-muted-warm font-mono mt-0.5">
-                      Selected day: <strong>${formatHM(daySec)}</strong> • All-time: <strong>${formatHM(totalSec)}</strong>
-                    </p>
-                  </div>
-                </div>
-
-                <div class="flex items-center flex-wrap gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    data-action="select-subject"
-                    data-id="${escapeHtml(subj.id)}"
-                    class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold cursor-pointer"
-                  >
-                    Use in Timer
-                  </button>
-                  <button
-                    type="button"
-                    data-action="quick-log"
-                    data-id="${escapeHtml(subj.id)}"
-                    data-minutes="15"
-                    class="px-2.5 py-1.5 rounded-xl surface-control border text-xs font-mono font-bold cursor-pointer"
-                  >
-                    +15m
-                  </button>
-                  <button
-                    type="button"
-                    data-action="quick-log"
-                    data-id="${escapeHtml(subj.id)}"
-                    data-minutes="30"
-                    class="px-2.5 py-1.5 rounded-xl surface-control border text-xs font-mono font-bold cursor-pointer"
-                  >
-                    +30m
-                  </button>
-                  <button
-                    type="button"
-                    data-action="edit-subject"
-                    data-id="${escapeHtml(subj.id)}"
-                    class="px-2.5 py-1.5 rounded-xl surface-card border text-xs font-semibold text-muted-warm cursor-pointer"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    data-action="delete-subject"
-                    data-id="${escapeHtml(subj.id)}"
-                    class="p-1.5 rounded-xl surface-card border text-muted-warm cursor-pointer"
-                    title="Delete subject"
-                    aria-label="Delete subject"
-                  >
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            `;
-          })
-          .join('');
-      }
-
-      function getDeadlineStatusBadge(deadline) {
-        if (deadline.completed) {
-          return { label: 'Completed', isAccent: false };
-        }
-        const dueMs = new Date(deadline.dueAt).getTime();
-        const nowMs = Date.now();
-        const diffHours = (dueMs - nowMs) / (1000 * 60 * 60);
-
-        if (diffHours < 0) {
-          return { label: 'Overdue', isAccent: true };
-        }
-        if (diffHours <= 24) {
-          const hrsLeft = Math.max(1, Math.ceil(diffHours));
-          return { label: `Due in ${hrsLeft}h`, isAccent: true };
-        }
-        const daysLeft = Math.ceil(diffHours / 24);
-        return { label: `In ${daysLeft}d`, isAccent: false };
-      }
-
-      function renderDeadlines() {
-        const listEl = document.getElementById('deadlines-list');
-        const filterVal = document.getElementById('deadline-filter-subject').value || 'ALL';
-
-        const filtered = state.deadlines
-          .filter((d) => filterVal === 'ALL' || d.subjectId === filterVal)
-          .sort((a, b) => {
-            if (a.completed !== b.completed) return a.completed ? 1 : -1;
-            return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
-          });
-
-        if (filtered.length === 0) {
-          listEl.innerHTML = `
-            <div class="text-center py-7 px-4 rounded-2xl surface-soft border border-dashed text-muted-warm text-sm">
-              No deadlines to show.
-            </div>
-          `;
-          return;
-        }
-
-        listEl.innerHTML = filtered
-          .map((dl) => {
-            const subj = getSubjectById(dl.subjectId);
-            const badge = getDeadlineStatusBadge(dl);
-            const dueFormatted = new Date(dl.dueAt).toLocaleString([], {
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            });
-
-            return `
-              <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl border surface-soft ${dl.completed ? 'opacity-65' : ''}">
-                <div class="flex items-start sm:items-center gap-3 min-w-0">
-                  <input
-                    type="checkbox"
-                    data-action="toggle-deadline"
-                    data-id="${escapeHtml(dl.id)}"
-                    ${dl.completed ? 'checked' : ''}
-                    class="mt-1 sm:mt-0 w-4 h-4 rounded cursor-pointer"
-                    style="accent-color: var(--accent)"
-                  />
-                  <div class="min-w-0">
-                    <p class="text-sm font-semibold truncate ${dl.completed ? 'line-through text-muted-warm' : ''}">
-                      ${escapeHtml(dl.title)}
-                    </p>
-                    <div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-muted-warm">
-                      <span class="inline-flex items-center gap-1.5 font-medium">
-                        <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${escapeHtml(subj.color)}"></span>
-                        ${escapeHtml(subj.name)}
-                      </span>
-                      <span>•</span>
-                      <span class="font-mono text-[11px]">${escapeHtml(dueFormatted)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="flex items-center gap-2 shrink-0">
-                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                    badge.isAccent ? 'accent-btn border-transparent' : 'surface-card text-muted-warm'
-                  }">
-                    ${escapeHtml(badge.label)}
-                  </span>
-                  <button
-                    type="button"
-                    data-action="delete-deadline"
-                    data-id="${escapeHtml(dl.id)}"
-                    class="p-1.5 rounded-xl surface-card border text-muted-warm cursor-pointer"
-                    title="Delete deadline"
-                    aria-label="Delete deadline"
-                  >
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            `;
-          })
-          .join('');
-      }
-
-      function buildReceiptData() {
-        const targetKey = state.selectedDateKey || getLocalDateKey();
-        const [y, m, d] = targetKey.split('-').map(Number);
-        const displayDate = new Date(y || new Date().getFullYear(), (m || 1) - 1, d || 1);
-        const dateStr = displayDate.toLocaleDateString([], {
-          weekday: 'short',
-          year: 'numeric',
-          month: 'short',
-          day: 'numeric',
-        });
-
-        const daySessions = state.sessions
-          .filter((s) => s.dateKey === targetKey)
-          .sort((a, b) => a.timestamp - b.timestamp);
-
-        const subjectTotals = {};
-        let totalSeconds = 0;
-
-        for (const sess of daySessions) {
-          const sec = sess.seconds || 0;
-          totalSeconds += sec;
-          subjectTotals[sess.subjectId] = (subjectTotals[sess.subjectId] || 0) + sec;
-        }
-
-        const dayDeadlines = state.deadlines.filter(
-          (dl) => getLocalDateKey(new Date(dl.dueAt)) === targetKey
-        );
-
-        const goalSeconds = state.dailyGoalHours * 3600;
-        const goalPct = goalSeconds > 0 ? Math.min(100, Math.round((totalSeconds / goalSeconds) * 100)) : 0;
-
-        return {
-          targetKey,
-          dateStr,
-          daySessions,
-          subjectTotals,
-          dayDeadlines,
-          totalSeconds,
-          goalPct,
-        };
-      }
-
-      function renderReceipt() {
-        const r = buildReceiptData();
-        document.getElementById('receipt-date-line').textContent = `${r.dateStr} (${r.targetKey})`;
-
-        const sessListEl = document.getElementById('receipt-sessions-list');
-        if (r.daySessions.length === 0) {
-          sessListEl.innerHTML = '<p class="text-muted-warm italic text-xs">No study sessions recorded.</p>';
-        } else {
-          sessListEl.innerHTML = r.daySessions
-            .map((s) => {
-              const subj = getSubjectById(s.subjectId);
-              return `
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="font-bold truncate">${escapeHtml(subj.name)}</div>
-                    ${s.note ? `<div class="text-[11px] text-muted-warm truncate">${escapeHtml(s.note)}</div>` : ''}
-                  </div>
-                  <span class="font-bold shrink-0">${formatDurationShort(s.seconds)}</span>
-                </div>
-              `;
-            })
-            .join('');
-        }
-
-        const breakdownEl = document.getElementById('receipt-subject-breakdown');
-        const entries = Object.entries(r.subjectTotals);
-        if (entries.length === 0) {
-          breakdownEl.innerHTML = '<p class="text-muted-warm italic text-xs">—</p>';
-        } else {
-          breakdownEl.innerHTML = entries
-            .map(([sid, sec]) => {
-              const subj = getSubjectById(sid);
-              return `
-                <div class="flex items-center justify-between text-xs">
-                  <span class="truncate pr-2">${escapeHtml(subj.name)}</span>
-                  <span class="font-bold shrink-0">${formatHM(sec)}</span>
-                </div>
-              `;
-            })
-            .join('');
-        }
-
-        const dlEl = document.getElementById('receipt-deadlines-today');
-        if (r.dayDeadlines.length === 0) {
-          dlEl.innerHTML = '<p class="text-muted-warm italic text-xs">No deadlines due on this date.</p>';
-        } else {
-          dlEl.innerHTML = r.dayDeadlines
-            .map((dl) => {
-              const subj = getSubjectById(dl.subjectId);
-              const mark = dl.completed ? '[x]' : '[ ]';
-              return `
-                <div class="flex items-center justify-between gap-2 text-xs">
-                  <span class="truncate">${mark} ${escapeHtml(dl.title)}</span>
-                  <span class="text-[11px] text-muted-warm shrink-0">${escapeHtml(subj.name)}</span>
-                </div>
-              `;
-            })
-            .join('');
-        }
-
-        document.getElementById('receipt-grand-total').textContent = formatHMS(r.totalSeconds);
-        document.getElementById('receipt-goal-status').textContent = `${r.goalPct}% of ${state.dailyGoalHours}h`;
-      }
-
-      function formatReceiptAsPlainText() {
-        const r = buildReceiptData();
-        const lines = [
-          '====================================',
-          '           STUDY TRACKER            ',
-          `  Date: ${r.dateStr} (${r.targetKey})`,
-          '====================================',
-          'SESSIONS:',
-        ];
-
-        if (r.daySessions.length === 0) {
-          lines.push('  (None recorded)');
-        } else {
-          for (const s of r.daySessions) {
-            const subj = getSubjectById(s.subjectId);
-            lines.push(`  - ${subj.name}: ${formatDurationShort(s.seconds)}${s.note ? ` [${s.note}]` : ''}`);
-          }
-        }
-
-        lines.push('------------------------------------');
-        lines.push('BY SUBJECT:');
-        const subEntries = Object.entries(r.subjectTotals);
-        if (subEntries.length === 0) {
-          lines.push('  (None)');
-        } else {
-          for (const [sid, sec] of subEntries) {
-            lines.push(`  - ${getSubjectById(sid).name}: ${formatHM(sec)}`);
-          }
-        }
-
-        lines.push('------------------------------------');
-        lines.push(`TOTAL STUDIED: ${formatHMS(r.totalSeconds)}`);
-        lines.push(`DAILY GOAL:    ${r.goalPct}% of ${state.dailyGoalHours}h`);
-        lines.push('====================================');
-        return lines.join('\n');
-      }
-
-      /**
-       * Renders the Monthly Hours view: total hours, active study days, daily average,
-       * subject share bars, and clickable daily totals for the selected YYYY-MM month.
-       */
-      function renderMonthlyView() {
-        const monthKey = /^\d{4}-\d{2}$/.test(state.selectedMonthKey || '')
-          ? state.selectedMonthKey
-          : getLocalMonthKey();
-        state.selectedMonthKey = monthKey;
-
-        const [yearNum, monthNum] = monthKey.split('-').map(Number);
-        const monthDate = new Date(yearNum, monthNum - 1, 1);
-        const monthLabel = monthDate.toLocaleDateString([], { month: 'long', year: 'numeric' });
-
-        const headingEl = document.getElementById('monthly-heading-title');
-        if (headingEl) headingEl.textContent = monthLabel;
-
-        const pickerEl = document.getElementById('monthly-picker');
-        if (pickerEl && document.activeElement !== pickerEl) {
-          pickerEl.value = monthKey;
-        }
-
-        const monthSessions = state.sessions.filter(
-          (s) => typeof s.dateKey === 'string' && s.dateKey.startsWith(monthKey)
-        );
-
-        let totalSeconds = 0;
-        const subjectSecondsMap = {};
-        const daySecondsMap = {};
-
-        for (const sess of monthSessions) {
-          const sec = Math.max(0, Number(sess.seconds) || 0);
-          totalSeconds += sec;
-          subjectSecondsMap[sess.subjectId] = (subjectSecondsMap[sess.subjectId] || 0) + sec;
-          daySecondsMap[sess.dateKey] = (daySecondsMap[sess.dateKey] || 0) + sec;
-        }
-
-        const activeDaysEntries = Object.entries(daySecondsMap).sort((a, b) => b[0].localeCompare(a[0]));
-        const activeDaysCount = activeDaysEntries.length;
-        const totalHours = totalSeconds / 3600;
-        const avgHours = activeDaysCount > 0 ? totalHours / activeDaysCount : 0;
-
-        let bestDayLabel = '—';
-        if (activeDaysEntries.length > 0) {
-          const bestEntry = [...activeDaysEntries].sort((a, b) => b[1] - a[1])[0];
-          bestDayLabel = `${bestEntry[0]} (${(bestEntry[1] / 3600).toFixed(2)}h)`;
-        }
-
-        document.getElementById('monthly-total-hours').textContent = `${totalHours.toFixed(2)} hrs`;
-        document.getElementById('monthly-total-hm').textContent = formatHM(totalSeconds);
-        document.getElementById('monthly-active-days').textContent = `${activeDaysCount} ${activeDaysCount === 1 ? 'day' : 'days'}`;
-        document.getElementById('monthly-sessions-total').textContent = `${monthSessions.length} ${monthSessions.length === 1 ? 'session' : 'sessions'} logged`;
-        document.getElementById('monthly-daily-avg').textContent = `${avgHours.toFixed(2)} hrs`;
-        document.getElementById('monthly-best-day').textContent = `Best day: ${bestDayLabel}`;
-
-        const subjListEl = document.getElementById('monthly-subjects-list');
-        const subjEntries = Object.entries(subjectSecondsMap).sort((a, b) => b[1] - a[1]);
-        if (subjEntries.length === 0) {
-          subjListEl.innerHTML = '<p class="text-xs text-muted-warm italic">No study hours recorded in this month yet.</p>';
-        } else {
-          subjListEl.innerHTML = subjEntries
-            .map(([sid, sec]) => {
-              const subj = getSubjectById(sid);
-              const pct = totalSeconds > 0 ? Math.round((sec / totalSeconds) * 100) : 0;
-              const hrs = (sec / 3600).toFixed(2);
-              return `
-                <div class="space-y-1">
-                  <div class="flex items-center justify-between text-xs">
-                    <span class="inline-flex items-center gap-2 font-semibold truncate">
-                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${escapeHtml(subj.color)}"></span>
-                      <span class="truncate">${escapeHtml(subj.name)}</span>
-                    </span>
-                    <span class="font-mono font-bold shrink-0">${hrs} hrs (${formatHM(sec)} • ${pct}%)</span>
-                  </div>
-                  <div class="w-full h-2 rounded-full surface-control overflow-hidden">
-                    <div class="h-full rounded-full transition-all duration-300" style="width: ${pct}%; background-color: ${escapeHtml(subj.color)}"></div>
-                  </div>
-                </div>
-              `;
-            })
-            .join('');
-        }
-
-        const daysListEl = document.getElementById('monthly-days-list');
-        if (activeDaysEntries.length === 0) {
-          daysListEl.innerHTML = '<p class="text-xs text-muted-warm italic">No daily logs for this month.</p>';
-        } else {
-          const maxDaySec = Math.max(...activeDaysEntries.map(([, sec]) => sec), 1);
-          daysListEl.innerHTML = activeDaysEntries
-            .map(([dKey, sec]) => {
-              const [dy, dm, dd] = dKey.split('-').map(Number);
-              const dObj = new Date(dy, dm - 1, dd);
-              const friendlyDate = dObj.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-              const barPct = Math.max(6, Math.round((sec / maxDaySec) * 100));
-              const hrs = (sec / 3600).toFixed(2);
-              return `
-                <button
-                  type="button"
-                  data-action="open-day-receipt"
-                  data-date="${escapeHtml(dKey)}"
-                  class="w-full text-left p-2.5 rounded-xl surface-card border hover:opacity-95 transition flex items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div class="min-w-0 flex-1 space-y-1">
-                    <div class="flex items-center justify-between text-xs">
-                      <span class="font-semibold">${escapeHtml(friendlyDate)} <span class="font-mono text-[11px] text-muted-warm">(${escapeHtml(dKey)})</span></span>
-                      <span class="font-mono font-bold">${hrs} hrs (${formatHM(sec)})</span>
-                    </div>
-                    <div class="w-full h-1.5 rounded-full surface-control overflow-hidden">
-                      <div class="h-full rounded-full" style="width: ${barPct}%; background-color: var(--accent)"></div>
-                    </div>
-                  </div>
-                </button>
-              `;
-            })
-            .join('');
-        }
-      }
-
-      function renderAll() {
-        applyTheme();
-        ensureValidSelectedSubject();
-        renderNavigation();
-        renderSidebarSummary();
-        renderTimerUI();
-        renderSubjectSelects();
-        renderSubjects();
-        renderDeadlines();
-        renderReceipt();
-        renderMonthlyView();
-      }
-
-      /**
-       * Finalizes a completed countdown session (including when completed while
-       * the tab was hidden), logs it to the Daily Receipt, and resets cleanly.
-       */
-      function completeCountdownSession(notifyUser = true) {
-        const t = state.timer;
-        const completedSeconds = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
-
-        t.isRunning = false;
-        t.timerRunning = false;
-        t.timerStartTimestamp = null;
-        t.lastTickTimestamp = null;
-        t.accumulatedSeconds = 0;
-        t.elapsedSeconds = 0;
-        t.countdownTotalSeconds = completedSeconds;
-        t.countdownRemainingSeconds = completedSeconds;
-
-        if (state.selectedSubjectId && state.subjects.length > 0) {
-          const noteInput = document.getElementById('timer-session-note');
-          const noteVal = ((noteInput ? noteInput.value : t.note) || '').trim();
-          state.sessions.push({
-            id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            subjectId: state.selectedSubjectId,
-            seconds: completedSeconds,
-            note: noteVal || 'Completed countdown session',
-            dateKey: state.selectedDateKey || getLocalDateKey(),
-            timestamp: Date.now(),
-          });
-          t.note = '';
-          if (noteInput) noteInput.value = '';
-        }
-
-        saveState(true, { isTick: false });
-        renderAll();
-        if (notifyUser) {
-          showToast(`Countdown finished! Logged ${formatDurationShort(completedSeconds)} to receipt.`);
-        }
-      }
-
-      /**
-       * Reconciles wall-clock elapsed/remaining time on tick or tab focus return.
-       */
-      function reconcileTimerProgress(isTickEvent = false) {
-        const t = state.timer;
-        if (!t.isRunning) {
-          renderTimerUI();
-          return;
-        }
-
-        const liveElapsed = getComputedElapsedSeconds(t);
-        t.elapsedSeconds = liveElapsed;
-
-        if (t.mode === 'countdown') {
-          const liveRemaining = getComputedRemainingSeconds(t);
-          t.countdownRemainingSeconds = liveRemaining;
-          if (liveRemaining <= 0) {
-            completeCountdownSession(true);
-            return;
-          }
-        }
-
-        if (isTickEvent) {
-          saveState(false, { isTick: true });
-        }
-        renderTimerUI();
-      }
-
-      function tickTimer() {
-        reconcileTimerProgress(true);
-      }
-
-      function startOrPauseTimer() {
-        const t = state.timer;
-        if (t.isRunning) {
-          // Freeze wall-clock elapsed seconds into accumulatedSeconds upon pause
-          const frozenElapsed = getComputedElapsedSeconds(t);
-          t.accumulatedSeconds = frozenElapsed;
-          t.elapsedSeconds = frozenElapsed;
-          t.countdownRemainingSeconds = getComputedRemainingSeconds({
-            ...t,
-            isRunning: false,
-            timerStartTimestamp: null,
-            accumulatedSeconds: frozenElapsed,
-          });
-          t.isRunning = false;
-          t.timerRunning = false;
-          t.timerStartTimestamp = null;
-          t.lastTickTimestamp = null;
-          saveState(true, { isTick: false });
-          renderNavigation();
-          renderTimerUI();
-        } else {
-          const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
-          if (t.mode === 'countdown' && getComputedRemainingSeconds(t) <= 0) {
-            t.accumulatedSeconds = 0;
-            t.elapsedSeconds = 0;
-            t.countdownRemainingSeconds = targetSec;
-          }
-          t.isRunning = true;
-          t.timerRunning = true;
-          t.timerStartTimestamp = Date.now();
-          t.lastTickTimestamp = Date.now();
-          saveState(true, { isTick: false });
-          renderNavigation();
-          renderTimerUI();
-        }
-      }
-
-      function resetTimer() {
-        const t = state.timer;
-        const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
-        t.isRunning = false;
-        t.timerRunning = false;
-        t.timerStartTimestamp = null;
-        t.lastTickTimestamp = null;
-        t.accumulatedSeconds = 0;
-        t.elapsedSeconds = 0;
-        t.targetSeconds = targetSec;
-        t.countdownTotalSeconds = targetSec;
-        t.countdownRemainingSeconds = targetSec;
-        saveState(true, { isTick: false });
-        renderNavigation();
-        renderTimerUI();
-        showToast('Timer reset.');
-      }
-
-      function logCurrentTimerSession() {
-        const t = state.timer;
-        const targetSec = Math.max(1, Number(t.targetSeconds ?? t.countdownTotalSeconds ?? 25 * 60));
-        const liveElapsed = getComputedElapsedSeconds(t);
-        const secondsToLog =
-          t.mode === 'stopwatch'
-            ? liveElapsed
-            : Math.min(targetSec, liveElapsed);
-
-        if (secondsToLog < 1) {
-          showToast('No elapsed time to log.');
-          return;
-        }
-        if (!state.selectedSubjectId || state.subjects.length === 0) {
-          showToast('Add or select a subject first.', 'error');
-          return;
-        }
-
-        const noteVal = (document.getElementById('timer-session-note').value || '').trim();
-        const targetDateKey = state.selectedDateKey || getLocalDateKey();
-
-        state.sessions.push({
-          id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          subjectId: state.selectedSubjectId,
-          seconds: secondsToLog,
-          note: noteVal,
-          dateKey: targetDateKey,
-          timestamp: Date.now(),
-        });
-
-        t.isRunning = false;
-        t.timerRunning = false;
-        t.timerStartTimestamp = null;
-        t.lastTickTimestamp = null;
-        t.accumulatedSeconds = 0;
-        t.elapsedSeconds = 0;
-        t.targetSeconds = targetSec;
-        t.countdownTotalSeconds = targetSec;
-        t.countdownRemainingSeconds = targetSec;
-        t.note = '';
-        document.getElementById('timer-session-note').value = '';
-
-        saveState(true, { isTick: false });
-        renderAll();
-        showToast(`Logged ${formatDurationShort(secondsToLog)} to ${getSubjectById(state.selectedSubjectId).name}.`);
-      }
-
-      function isAnyFullscreenActive() {
-        return Boolean(document.fullscreenElement || overlayFullscreenActive);
-      }
-
-      function syncFullscreenButtonUI() {
-        const active = isAnyFullscreenActive();
-        const enterIcon = document.getElementById('fs-icon-enter');
-        const exitIcon = document.getElementById('fs-icon-exit');
-        const label = document.getElementById('fs-btn-label');
-        if (enterIcon && exitIcon && label) {
-          enterIcon.classList.toggle('hidden', active);
-          exitIcon.classList.toggle('hidden', !active);
-          label.textContent = active ? 'Exit Fullscreen' : 'Fullscreen';
-        }
-      }
-
-      async function toggleTimerFullscreen() {
-        const card = document.getElementById('timer-card');
-        if (!card) return;
-
-        if (isAnyFullscreenActive()) {
-          if (document.fullscreenElement) {
-            try {
-              await document.exitFullscreen();
-            } catch (_) {}
-          }
-          overlayFullscreenActive = false;
-          card.classList.remove('fs-overlay-active');
-          syncFullscreenButtonUI();
-          return;
-        }
-
-        if (card.requestFullscreen) {
-          try {
-            await card.requestFullscreen();
-            syncFullscreenButtonUI();
-            return;
-          } catch (_) {}
-        }
-
-        overlayFullscreenActive = true;
-        card.classList.add('fs-overlay-active');
-        syncFullscreenButtonUI();
-      }
-
       function attachEvents() {
         const updateClock = () => {
+          const now = new Date();
+          const dateEl = document.getElementById('live-date-badge');
+          if (dateEl) {
+            dateEl.textContent = now.toLocaleDateString([], {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            });
+          }
           const el = document.getElementById('live-clock');
           if (el) {
-            el.textContent = new Date().toLocaleTimeString([], {
+            el.textContent = now.toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
               second: '2-digit',
             });
           }
-          syncCurrentDateRollover(true);
+          syncCurrentDateRollover(true, false);
         };
         updateClock();
         setInterval(updateClock, 1000);
@@ -3015,12 +2755,12 @@
         // Immediately recalculate exact elapsed/remaining time and date rollover when returning to tab
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) {
-            syncCurrentDateRollover(true);
+            syncCurrentDateRollover(true, false);
             reconcileTimerProgress(false);
           }
         });
         window.addEventListener('focus', () => {
-          syncCurrentDateRollover(true);
+          syncCurrentDateRollover(true, false);
           reconcileTimerProgress(false);
         });
 
@@ -3044,6 +2784,211 @@
           state.theme = 'dark';
           saveState(true);
           applyTheme();
+        });
+
+        // Timer controls
+        document.getElementById('mode-stopwatch').addEventListener('click', () => {
+          if (state.timer.mode === 'stopwatch') return;
+          resetTimer();
+          state.timer.mode = 'stopwatch';
+          saveState(true, { isTick: false });
+          renderTimerUI();
+        });
+
+        document.getElementById('mode-countdown').addEventListener('click', () => {
+          if (state.timer.mode === 'countdown') return;
+          resetTimer();
+          state.timer.mode = 'countdown';
+          saveState(true, { isTick: false });
+          renderTimerUI();
+        });
+
+        document.querySelectorAll('.countdown-preset').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const mins = parseInt(btn.getAttribute('data-mins'), 10);
+            if (!isNaN(mins) && mins > 0) {
+              const sec = mins * 60;
+              state.timer.isRunning = false;
+              state.timer.timerRunning = false;
+              state.timer.timerStartTimestamp = null;
+              state.timer.accumulatedSeconds = 0;
+              state.timer.elapsedSeconds = 0;
+              state.timer.targetSeconds = sec;
+              state.timer.countdownTotalSeconds = sec;
+              state.timer.countdownRemainingSeconds = sec;
+              saveState(true, { isTick: false });
+              renderNavigation();
+              renderTimerUI();
+            }
+          });
+        });
+
+        document.getElementById('countdown-custom-mins').addEventListener('change', (e) => {
+          const mins = parseInt(e.target.value, 10);
+          if (!isNaN(mins) && mins >= 1 && mins <= 480) {
+            const sec = mins * 60;
+            state.timer.isRunning = false;
+            state.timer.timerRunning = false;
+            state.timer.timerStartTimestamp = null;
+            state.timer.accumulatedSeconds = 0;
+            state.timer.elapsedSeconds = 0;
+            state.timer.targetSeconds = sec;
+            state.timer.countdownTotalSeconds = sec;
+            state.timer.countdownRemainingSeconds = sec;
+            saveState(true, { isTick: false });
+            renderNavigation();
+            renderTimerUI();
+          }
+        });
+
+        document.getElementById('timer-subject-select').addEventListener('change', (e) => {
+          state.selectedSubjectId = e.target.value;
+          saveState(true, { isTick: false });
+          renderTimerUI();
+          renderSubjects();
+        });
+
+        document.getElementById('timer-session-note').addEventListener('input', (e) => {
+          state.timer.note = e.target.value;
+          saveState(false, { isTick: true });
+        });
+
+        document.getElementById('btn-timer-start-pause').addEventListener('click', startOrPauseTimer);
+        document.getElementById('btn-timer-log').addEventListener('click', logCurrentTimerSession);
+        document.getElementById('btn-timer-reset').addEventListener('click', resetTimer);
+        document.getElementById('btn-toggle-fullscreen').addEventListener('click', toggleTimerFullscreen);
+        document.getElementById('timer-display-trigger').addEventListener('click', toggleTimerFullscreen);
+        document.getElementById('timer-display-trigger').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleTimerFullscreen();
+          }
+        });
+        document.addEventListener('fullscreenchange', syncFullscreenButtonUI);
+
+        // Subjects CRUD & quick logging
+        document.getElementById('add-subject-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const nameInput = document.getElementById('new-subject-name');
+          const colorInput = document.getElementById('new-subject-color');
+          const name = (nameInput.value || '').trim();
+          if (!name) return;
+          const newSubj = {
+            id: `subj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            color: colorInput.value || '#9C5A3C',
+          };
+          state.subjects.push(newSubj);
+          state.selectedSubjectId = newSubj.id;
+          nameInput.value = '';
+          saveState(true, { isTick: false });
+          renderAll();
+          showToast(`Added subject "${name}".`);
+        });
+
+        const editSubjectModal = document.getElementById('edit-subject-modal');
+        document.getElementById('subjects-list').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action]');
+          if (!btn) return;
+          const action = btn.getAttribute('data-action');
+          const id = btn.getAttribute('data-id');
+
+          if (action === 'select-subject') {
+            state.selectedSubjectId = id;
+            saveState(true, { isTick: false });
+            renderTimerUI();
+            renderSubjectSelects();
+            renderSubjects();
+            showToast(`Selected ${getSubjectById(id).name} in timer.`);
+          } else if (action === 'quick-log') {
+            const mins = parseInt(btn.getAttribute('data-minutes'), 10) || 15;
+            state.sessions.push({
+              id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              subjectId: id,
+              seconds: mins * 60,
+              note: `Quick log (+${mins}m)`,
+              dateKey: state.selectedDateKey || getLocalDateKey(),
+              timestamp: Date.now(),
+            });
+            saveState(true, { isTick: false });
+            renderAll();
+            showToast(`Added +${mins}m to ${getSubjectById(id).name}.`);
+          } else if (action === 'edit-subject') {
+            const subj = state.subjects.find((s) => s.id === id);
+            if (!subj) return;
+            document.getElementById('edit-subject-id').value = subj.id;
+            document.getElementById('edit-subject-name').value = subj.name;
+            document.getElementById('edit-subject-color').value = subj.color;
+            editSubjectModal.classList.remove('hidden');
+            editSubjectModal.classList.add('flex');
+          } else if (action === 'delete-subject') {
+            state.subjects = state.subjects.filter((s) => s.id !== id);
+            ensureValidSelectedSubject();
+            saveState(true, { isTick: false });
+            renderAll();
+            showToast('Subject removed.');
+          }
+        });
+
+        document.getElementById('btn-cancel-edit-subject').addEventListener('click', () => {
+          editSubjectModal.classList.add('hidden');
+          editSubjectModal.classList.remove('flex');
+        });
+
+        document.getElementById('edit-subject-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('edit-subject-id').value;
+          const name = (document.getElementById('edit-subject-name').value || '').trim();
+          const color = document.getElementById('edit-subject-color').value;
+          const subj = state.subjects.find((s) => s.id === id);
+          if (subj && name) {
+            subj.name = name;
+            subj.color = color;
+            saveState(true, { isTick: false });
+            renderAll();
+            editSubjectModal.classList.add('hidden');
+            editSubjectModal.classList.remove('flex');
+            showToast('Subject updated.');
+          }
+        });
+
+        // Deadlines CRUD & filtering
+        document.getElementById('add-deadline-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const titleInput = document.getElementById('deadline-title');
+          const subjSelect = document.getElementById('deadline-subject');
+          const dtInput = document.getElementById('deadline-datetime');
+          const title = (titleInput.value || '').trim();
+          if (!title || !subjSelect.value || !dtInput.value) return;
+
+          state.deadlines.push({
+            id: `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            title,
+            subjectId: subjSelect.value,
+            dueAt: dtInput.value,
+            completed: false,
+          });
+          titleInput.value = '';
+          saveState(true, { isTick: false });
+          renderNavigation();
+          renderDeadlines();
+          renderReceipt();
+          showToast('Deadline added.');
+        });
+
+        document.getElementById('deadline-filter-subject').addEventListener('change', renderDeadlines);
+
+        document.getElementById('deadlines-list').addEventListener('change', (e) => {
+          const cb = e.target.closest('input[data-action="toggle-deadline"]');
+          if (!cb) return;
+          const dl = state.deadlines.find((d) => d.id === cb.getAttribute('data-id'));
+          if (dl) {
+            dl.completed = cb.checked;
+            saveState(true, { isTick: false });
+            renderNavigation();
+            renderDeadlines();
+            renderReceipt();
+          }
         });
 
         document.getElementById('sidebar-date-picker').addEventListener('change', (e) => {
@@ -3240,7 +3185,7 @@
       }
 
       window.addEventListener('DOMContentLoaded', () => {
-        syncCurrentDateRollover(false);
+        syncCurrentDateRollover(false, true);
         attachEvents();
         reconcileTimerProgress(false);
         renderAll();
