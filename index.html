@@ -3262,7 +3262,7 @@
     })();
   </script>
 
-  <script>
+<script>
 (function () {
   const SYL_KEY = 'study_tracker_syllabus_v1';
 
@@ -3336,44 +3336,88 @@
       return;
     }
 
-    listEl.innerHTML = units
-      .map((unit) => {
-        const subj = getSubject(unit.subjectId);
-        const topics = unit.topics || [];
-        const doneCount = topics.filter((t) => t.done).length;
-        const pct = topics.length ? Math.round((doneCount / topics.length) * 100) : 0;
+    // Group units by subjectId
+    const groups = new Map();
+    units.forEach((unit) => {
+      const key = unit.subjectId || 'general';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(unit);
+    });
 
-        return `
-          <div class="p-4 rounded-2xl surface-soft border space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${esc(subj.color)}"></span>
-                <h4 class="font-semibold text-sm truncate">${esc(unit.title)}</h4>
-                <span class="text-[11px] font-mono text-muted-warm">(${esc(subj.name)} &bull; ${pct}%)</span>
+    listEl.innerHTML = Array.from(groups.entries())
+      .map(([subjId, subjUnits]) => {
+        const subj = getSubject(subjId);
+        const allTopics = subjUnits.flatMap((u) => u.topics || []);
+        const doneCount = allTopics.filter((t) => t.done).length;
+        const pct = allTopics.length ? Math.round((doneCount / allTopics.length) * 100) : 0;
+
+        const unitsHtml = subjUnits
+          .map((unit) => {
+            const topics = unit.topics || [];
+            const unitDone = topics.filter((t) => t.done).length;
+            const unitPct = topics.length ? Math.round((unitDone / topics.length) * 100) : 0;
+
+            return `
+              <div class="p-4 rounded-2xl surface-card border space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <h5 class="font-semibold text-sm truncate">${esc(unit.title)}</h5>
+                    <span class="text-[11px] font-mono text-muted-warm">${unitDone}/${topics.length} (${unitPct}%)</span>
+                  </div>
+                  <button type="button" data-syl-action="delete-unit" data-unit-id="${esc(unit.id)}" class="text-xs font-semibold text-muted-warm cursor-pointer">
+                    Remove Unit
+                  </button>
+                </div>
+
+                <div class="space-y-1.5">
+                  ${
+                    topics.length
+                      ? topics
+                          .map(
+                            (t) => `
+                              <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl surface-soft border cursor-pointer ${t.done ? 'opacity-65' : ''}">
+                                <span class="flex items-center gap-2.5 min-w-0">
+                                  <input type="checkbox" data-syl-action="toggle-topic" data-unit-id="${esc(unit.id)}" data-topic-id="${esc(t.id)}" ${t.done ? 'checked' : ''} class="w-4 h-4 rounded cursor-pointer" />
+                                  <span class="text-xs sm:text-sm truncate ${t.done ? 'line-through' : ''}">${esc(t.title)}</span>
+                                </span>
+                                <button type="button" data-syl-action="delete-topic" data-unit-id="${esc(unit.id)}" data-topic-id="${esc(t.id)}" class="text-xs text-muted-warm px-1.5 cursor-pointer">&times;</button>
+                              </label>
+                            `
+                          )
+                          .join('')
+                      : '<p class="text-[11px] text-muted-warm px-1">No topics added yet.</p>'
+                  }
+                </div>
+
+                <form data-syl-action="add-topic" data-unit-id="${esc(unit.id)}" class="flex gap-2">
+                  <input type="text" name="topicTitle" required placeholder="Add topic or sub-lesson..." class="flex-1 rounded-xl surface-soft border px-3 py-1.5 text-xs focus:outline-none" />
+                  <button type="submit" class="px-3 py-1.5 rounded-xl surface-control border text-xs font-bold cursor-pointer">+ Topic</button>
+                </form>
               </div>
-              <button type="button" data-syl-action="delete-unit" data-unit-id="${esc(unit.id)}" class="text-xs font-semibold text-muted-warm cursor-pointer">
-                Remove
-              </button>
+            `;
+          })
+          .join('');
+
+        // Outer Subject / Group Box
+        return `
+          <div class="rounded-3xl p-5 sm:p-6 surface-soft border shadow-xs space-y-4">
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 border" style="background-color: ${esc(subj.color)}"></span>
+                  <h4 class="font-serif text-2xl leading-none truncate">${esc(subj.name)}</h4>
+                  <span class="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full surface-control text-muted-warm">${subjUnits.length} ${subjUnits.length === 1 ? 'Unit' : 'Units'}</span>
+                </div>
+                <span class="font-mono text-xs font-bold" style="color: ${esc(subj.color)}">${doneCount}/${allTopics.length} done (${pct}%)</span>
+              </div>
+              <div class="w-full h-2 rounded-full surface-control overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-300" style="width: ${pct}%; background-color: ${esc(subj.color)}"></div>
+              </div>
             </div>
-            <div class="space-y-1.5">
-              ${topics
-                .map(
-                  (t) => `
-                    <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl surface-card border cursor-pointer ${t.done ? 'opacity-65' : ''}">
-                      <span class="flex items-center gap-2.5 min-w-0">
-                        <input type="checkbox" data-syl-action="toggle-topic" data-unit-id="${esc(unit.id)}" data-topic-id="${esc(t.id)}" ${t.done ? 'checked' : ''} class="w-4 h-4 rounded cursor-pointer" />
-                        <span class="text-xs sm:text-sm truncate ${t.done ? 'line-through' : ''}">${esc(t.title)}</span>
-                      </span>
-                      <button type="button" data-syl-action="delete-topic" data-unit-id="${esc(unit.id)}" data-topic-id="${esc(t.id)}" class="text-xs text-muted-warm px-1.5 cursor-pointer">&times;</button>
-                    </label>
-                  `
-                )
-                .join('')}
+
+            <div class="space-y-3">
+              ${unitsHtml}
             </div>
-            <form data-syl-action="add-topic" data-unit-id="${esc(unit.id)}" class="flex gap-2">
-              <input type="text" name="topicTitle" required placeholder="Add topic or sub-lesson..." class="flex-1 rounded-xl surface-card border px-3 py-1.5 text-xs focus:outline-none" />
-              <button type="submit" class="px-3 py-1.5 rounded-xl surface-control border text-xs font-bold cursor-pointer">+ Topic</button>
-            </form>
           </div>
         `;
       })
