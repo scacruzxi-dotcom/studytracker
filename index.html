@@ -423,6 +423,20 @@
           </button>
 
           <button
+  type="button"
+  data-nav="syllabus"
+  class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
+>
+  <span class="flex items-center gap-2.5">
+    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+    </svg>
+    <span>Syllabus</span>
+  </span>
+  <span id="nav-syllabus-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full surface-control text-muted-warm">0%</span>
+</button>
+
+          <button
             type="button"
             data-nav="receipt"
             class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer"
@@ -1074,6 +1088,61 @@
             </div>
           </div>
         </section>
+
+        <section id="view-syllabus" class="view-panel hidden space-y-6">
+  <div class="rounded-3xl p-6 surface-card border shadow-cozy space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <p class="text-[11px] font-bold uppercase tracking-wider text-muted-warm">Course Outline</p>
+        <h3 class="font-serif text-2xl sm:text-3xl mt-0.5">Subject Syllabus</h3>
+      </div>
+      <div class="flex items-center gap-2">
+        <label for="syllabus-filter-subject" class="text-xs font-semibold text-muted-warm">Subject:</label>
+        <select
+          id="syllabus-filter-subject"
+          class="rounded-xl surface-soft border px-3 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer"
+        >
+          <option value="ALL">All Subjects</option>
+        </select>
+      </div>
+    </div>
+
+    <form id="add-syllabus-unit-form" class="grid grid-cols-1 sm:grid-cols-12 gap-3 p-4 rounded-2xl surface-soft border">
+      <div class="sm:col-span-4">
+        <label for="syllabus-unit-subject" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+          Subject
+        </label>
+        <select
+          id="syllabus-unit-subject"
+          required
+          class="w-full rounded-xl surface-card border px-3 py-2 text-sm focus:outline-none cursor-pointer"
+        ></select>
+      </div>
+      <div class="sm:col-span-6">
+        <label for="syllabus-unit-title" class="block text-[11px] font-bold uppercase tracking-wider text-muted-warm mb-1">
+          Unit / Module Title
+        </label>
+        <input
+          type="text"
+          id="syllabus-unit-title"
+          required
+          placeholder="e.g., Unit 1: Chemical Equilibria"
+          class="w-full rounded-xl surface-card border px-3.5 py-2 text-sm focus:outline-none"
+        />
+      </div>
+      <div class="sm:col-span-2 flex items-end">
+        <button
+          type="submit"
+          class="w-full py-2 px-3 rounded-xl accent-btn text-sm font-bold transition active:translate-y-0.5 cursor-pointer"
+        >
+          + Unit
+        </button>
+      </div>
+    </form>
+
+    <div id="syllabus-units-list" class="space-y-4"></div>
+  </div>
+</section>
       </main>
     </div>
   </div>
@@ -3192,5 +3261,209 @@
       });
     })();
   </script>
+
+  <script>
+(function () {
+  const SYL_KEY = 'study_tracker_syllabus_v1';
+
+  function loadSyllabus() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SYL_KEY));
+      return Array.isArray(saved) ? saved : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  let syllabus = loadSyllabus();
+
+  function saveSyllabus() {
+    try {
+      localStorage.setItem(SYL_KEY, JSON.stringify(syllabus));
+    } catch (_) {}
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getSubjects() {
+    return window.StudyTrackerBridge?.getStateSnapshot?.()?.subjects || [];
+  }
+
+  function getSubject(id) {
+    return getSubjects().find((s) => s.id === id) || { id: '', name: 'General', color: '#9C5A3C' };
+  }
+
+  function updateSyllabusBadge() {
+    const allTopics = syllabus.flatMap((u) => u.topics || []);
+    const done = allTopics.filter((t) => t.done).length;
+    const pct = allTopics.length ? `${Math.round((done / allTopics.length) * 100)}%` : '0%';
+    const badge = document.getElementById('nav-syllabus-badge');
+    if (badge) badge.textContent = pct;
+  }
+
+  function renderSyllabus() {
+    updateSyllabusBadge();
+    const subjects = getSubjects();
+    const filterSel = document.getElementById('syllabus-filter-subject');
+    const unitSubjSel = document.getElementById('syllabus-unit-subject');
+    const listEl = document.getElementById('syllabus-units-list');
+    if (!listEl) return;
+
+    const opts = subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+    if (filterSel) {
+      const prev = filterSel.value || 'ALL';
+      filterSel.innerHTML = '<option value="ALL">All Subjects</option>' + opts;
+      filterSel.value = prev === 'ALL' || subjects.some((s) => s.id === prev) ? prev : 'ALL';
+    }
+    if (unitSubjSel) {
+      const prev = unitSubjSel.value;
+      unitSubjSel.innerHTML = opts || '<option value="">Add a subject first</option>';
+      if (prev && subjects.some((s) => s.id === prev)) unitSubjSel.value = prev;
+    }
+
+    const activeFilter = filterSel?.value || 'ALL';
+    const units = syllabus.filter((u) => activeFilter === 'ALL' || u.subjectId === activeFilter);
+
+    if (!units.length) {
+      listEl.innerHTML = '<p class="text-xs text-muted-warm py-4 text-center">No syllabus units yet. Add one above.</p>';
+      return;
+    }
+
+    listEl.innerHTML = units
+      .map((unit) => {
+        const subj = getSubject(unit.subjectId);
+        const topics = unit.topics || [];
+        const doneCount = topics.filter((t) => t.done).length;
+        const pct = topics.length ? Math.round((doneCount / topics.length) * 100) : 0;
+
+        return `
+          <div class="p-4 rounded-2xl surface-soft border space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${esc(subj.color)}"></span>
+                <h4 class="font-semibold text-sm truncate">${esc(unit.title)}</h4>
+                <span class="text-[11px] font-mono text-muted-warm">(${esc(subj.name)} &bull; ${pct}%)</span>
+              </div>
+              <button type="button" data-syl-action="delete-unit" data-unit-id="${esc(unit.id)}" class="text-xs font-semibold text-muted-warm cursor-pointer">
+                Remove
+              </button>
+            </div>
+            <div class="space-y-1.5">
+              ${topics
+                .map(
+                  (t) => `
+                    <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl surface-card border cursor-pointer ${t.done ? 'opacity-65' : ''}">
+                      <span class="flex items-center gap-2.5 min-w-0">
+                        <input type="checkbox" data-syl-action="toggle-topic" data-unit-id="${esc(unit.id)}" data-topic-id="${esc(t.id)}" ${t.done ? 'checked' : ''} class="w-4 h-4 rounded cursor-pointer" />
+                        <span class="text-xs sm:text-sm truncate ${t.done ? 'line-through' : ''}">${esc(t.title)}</span>
+                      </span>
+                      <button type="button" data-syl-action="delete-topic" data-unit-id="${esc(unit.id)}" data-topic-id="${esc(t.id)}" class="text-xs text-muted-warm px-1.5 cursor-pointer">&times;</button>
+                    </label>
+                  `
+                )
+                .join('')}
+            </div>
+            <form data-syl-action="add-topic" data-unit-id="${esc(unit.id)}" class="flex gap-2">
+              <input type="text" name="topicTitle" required placeholder="Add topic or sub-lesson..." class="flex-1 rounded-xl surface-card border px-3 py-1.5 text-xs focus:outline-none" />
+              <button type="submit" class="px-3 py-1.5 rounded-xl surface-control border text-xs font-bold cursor-pointer">+ Topic</button>
+            </form>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const sylBtn = document.querySelector('[data-nav="syllabus"]');
+    if (sylBtn) {
+      sylBtn.addEventListener('click', () => {
+        document.querySelectorAll('.view-panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'view-syllabus'));
+        document.querySelectorAll('.nav-item').forEach((b) => {
+          const isAct = b.getAttribute('data-nav') === 'syllabus';
+          b.className = `nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition cursor-pointer ${
+            isAct ? 'accent-btn shadow-xs' : 'hover:opacity-85 text-current'
+          }`;
+        });
+        const h = document.getElementById('view-heading');
+        if (h) h.textContent = 'Syllabus';
+        renderSyllabus();
+      });
+    }
+
+    document.getElementById('syllabus-filter-subject')?.addEventListener('change', renderSyllabus);
+
+    document.getElementById('add-syllabus-unit-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const subjectId = document.getElementById('syllabus-unit-subject').value;
+      const titleInput = document.getElementById('syllabus-unit-title');
+      const title = (titleInput.value || '').trim();
+      if (!subjectId || !title) return;
+      syllabus.push({
+        id: `syl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        subjectId,
+        title,
+        topics: [],
+      });
+      titleInput.value = '';
+      saveSyllabus();
+      renderSyllabus();
+    });
+
+    const listEl = document.getElementById('syllabus-units-list');
+    listEl?.addEventListener('submit', (e) => {
+      const form = e.target.closest('form[data-syl-action="add-topic"]');
+      if (!form) return;
+      e.preventDefault();
+      const unit = syllabus.find((u) => u.id === form.getAttribute('data-unit-id'));
+      const title = (form.topicTitle.value || '').trim();
+      if (!unit || !title) return;
+      unit.topics.push({ id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, done: false });
+      form.reset();
+      saveSyllabus();
+      renderSyllabus();
+    });
+
+    listEl?.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[data-syl-action="toggle-topic"]');
+      if (!cb) return;
+      const unit = syllabus.find((u) => u.id === cb.getAttribute('data-unit-id'));
+      const topic = unit?.topics.find((t) => t.id === cb.getAttribute('data-topic-id'));
+      if (topic) {
+        topic.done = cb.checked;
+        saveSyllabus();
+        renderSyllabus();
+      }
+    });
+
+    listEl?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-syl-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-syl-action');
+      const unitId = btn.getAttribute('data-unit-id');
+      if (action === 'delete-unit') {
+        syllabus = syllabus.filter((u) => u.id !== unitId);
+        saveSyllabus();
+        renderSyllabus();
+      } else if (action === 'delete-topic') {
+        const unit = syllabus.find((u) => u.id === unitId);
+        if (unit) {
+          unit.topics = unit.topics.filter((t) => t.id !== btn.getAttribute('data-topic-id'));
+          saveSyllabus();
+          renderSyllabus();
+        }
+      }
+    });
+
+    renderSyllabus();
+  });
+})();
+</script>
 </body>
 </html>
